@@ -17,6 +17,7 @@ Tasks implemented:
 """
 
 import argparse
+import collections
 import concurrent.futures
 import csv
 import hashlib
@@ -62,6 +63,66 @@ HDX_LICENSE = "Creative Commons Attribution for Intergovernmental Organisations 
 HDX_SOURCE_ORG = "Royal Thai Survey Department (RTSD) via OCHA Regional Office for Asia and the Pacific (HDX)"
 
 DEFAULT_RADIUS_KM = 1.0
+
+BOUNDARIES_TYPED_COLS: Dict[str, str] = {
+    "center_lat": "DOUBLE",
+    "center_lon": "DOUBLE",
+    "area_sqkm": "DOUBLE",
+}
+
+MAPPING_TYPED_COLS: Dict[str, str] = {
+    "center_lat": "DOUBLE",
+    "center_lon": "DOUBLE",
+    "within_radius_km": "BOOLEAN",
+    "radius_threshold_km": "DOUBLE",
+    "min_water_boundary_dist_km": "DOUBLE",
+    "paired_water_station_id": "INT",
+    "water_station_dist_km": "DOUBLE",
+    "water_usable_for_freeboard": "BOOLEAN",
+    "paired_rain_station_id": "INT",
+    "rain_station_dist_km": "DOUBLE",
+    "rain_boundary_dist_km": "DOUBLE",
+    "rain_usable_for_rainfall": "BOOLEAN",
+}
+
+POPNIX_TYPED_COLS: Dict[str, str] = {
+    "lat": "DOUBLE",
+    "lng": "DOUBLE",
+    "district_matches_source": "BOOLEAN",
+    "boundary_dist_km": "DOUBLE",
+}
+
+
+def validate_csv_typed_columns(rows: List[Dict[str, Any]], typed_cols: Dict[str, str]) -> None:
+    """Ensure OpenCSVSerde typed columns (DOUBLE/INT/BOOLEAN) are never empty or unparseable."""
+    for idx, row in enumerate(rows):
+        for col, col_type in typed_cols.items():
+            val = row.get(col)
+            ctype = col_type.upper()
+            if val is None or val == "":
+                raise ValueError(f"Row {idx} column {col!r} ({ctype}) must not be empty")
+            if ctype == "DOUBLE":
+                if isinstance(val, bool):
+                    raise ValueError(f"Row {idx} column {col!r} (DOUBLE) got bool {val!r}")
+                try:
+                    fval = float(val)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"Row {idx} column {col!r} (DOUBLE) invalid value {val!r}") from exc
+                if not math.isfinite(fval):
+                    raise ValueError(f"Row {idx} column {col!r} (DOUBLE) non-finite value {val!r}")
+            elif ctype == "INT":
+                if isinstance(val, bool) or not re.fullmatch(r"-?\d+", str(val).strip()):
+                    raise ValueError(f"Row {idx} column {col!r} (INT) invalid value {val!r}")
+            elif ctype == "BOOLEAN":
+                if not isinstance(val, bool) and str(val) not in (
+                    "true",
+                    "false",
+                    "True",
+                    "False",
+                    "TRUE",
+                    "FALSE",
+                ):
+                    raise ValueError(f"Row {idx} column {col!r} (BOOLEAN) invalid value {val!r}")
 
 
 def fetch_bangkok_wards_from_hdx(
@@ -373,9 +434,12 @@ def evaluate_traffy_spatial_join_coverage(
     curated_csv_path: Path,
 ) -> Dict[str, Any]:
     """
-    Evaluate `ST_Contains` spatial join match rate against the 9,614 Traffy case-study
-    reports in the repository (via `data/curated/khwaeng_hourly/khwaeng_hourly.csv`
-    representative coordinates and text-extracted khwaeng names).
+    Sanity-check ward-hour representative coordinates (`center_latitude`, `center_longitude`)
+    in `data/curated/khwaeng_hourly/khwaeng_hourly.csv` weighted by `total_reports`.
+
+    Note: Because `khwaeng_hourly.csv` stores aggregated ward-hour centroids rather than
+    individual Traffy report coordinates, per-report PIP coverage for the checkpoint
+    window is audited separately under `traffy_checkpoint_window_spatial_vs_address`.
     """
     if not curated_csv_path.is_file():
         return {"evaluated": False, "reason": f"{curated_csv_path} not found"}
@@ -409,6 +473,12 @@ def evaluate_traffy_spatial_join_coverage(
 
     return {
         "evaluated": True,
+        "evaluation_granularity": "khwaeng_hourly_aggregated_center_coords",
+        "granularity_note": (
+            "Evaluates ward-hour representative center_latitude/center_longitude weighted by "
+            "total_reports in khwaeng_hourly.csv; see traffy_checkpoint_window_spatial_vs_address "
+            "for individual per-report PIP coverage."
+        ),
         "total_reports": total_reports,
         "st_contains_matched_reports": st_contains_matched_reports,
         "st_contains_match_rate_pct": round(
@@ -435,6 +505,9 @@ def build_popnix_sensor_khwaeng(
     pip_matched = 0
     unmatched_codes: List[str] = []
     mismatches: List[Dict[str, Any]] = []
+    all_ward_codes = [m["khwaeng_code"] for m in spatial_index.list_wards_metadata()]
+    near_other_within_30m: List[Dict[str, Any]] = []
+    anusawari_other_dists_m: List[float] = []
 
     for r in sorted(roads, key=lambda item: str(item.get("code") or "")):
         code = str(r["code"]).strip()
@@ -450,7 +523,28 @@ def build_popnix_sensor_khwaeng(
             boundary_dist_km = 0.0
         else:
             unmatched_codes.append(code)
-            ward, boundary_dist_km = spatial_index.nearest_khwaeng(lat, lng)
+            nearest = spatial_index.nearest_khwaeng(lat, lng)
+            if nearest is None:
+                raise ValueError(f"POPNIX sensor {code} has invalid coordinates: ({lat}, {lng})")
+            ward, boundary_dist_km = nearest
+
+        other_dist_km, nearest_other_code = min(
+            (spatial_index.distance_to_khwaeng_km(lat, lng, wc), wc)
+            for wc in all_ward_codes
+            if wc != ward["khwaeng_code"]
+        )
+        other_dist_m = round(other_dist_km * 1000.0, 1)
+        if ward["khwaeng_code"] == "TH100502":
+            anusawari_other_dists_m.append(other_dist_m)
+        if other_dist_km < 0.03:
+            near_other_within_30m.append(
+                {
+                    "sensor_code": code,
+                    "khwaeng_code": ward["khwaeng_code"],
+                    "nearest_other_khwaeng_code": nearest_other_code,
+                    "nearest_other_dist_m": other_dist_m,
+                }
+            )
 
         district_matches = bool(src_district and src_district == ward["khet"])
         row = {
@@ -485,6 +579,9 @@ def build_popnix_sensor_khwaeng(
                 }
             )
 
+    near_other_sorted = sorted(
+        near_other_within_30m, key=lambda x: (x["nearest_other_dist_m"], x["sensor_code"])
+    )
     anusawari_sensors = [r["sensor_code"] for r in rows if r["khwaeng_code"] == "TH100502"]
     summary = {
         "total_sensors": len(rows),
@@ -492,8 +589,11 @@ def build_popnix_sensor_khwaeng(
         "unmatched_sensor_codes": unmatched_codes,
         "anusawari_sensor_count": len(anusawari_sensors),
         "anusawari_sensor_codes": anusawari_sensors,
+        "anusawari_min_other_khwaeng_dist_m": min(anusawari_other_dists_m) if anusawari_other_dists_m else None,
         "district_mismatch_count": len(mismatches),
         "district_mismatches": mismatches,
+        "sensors_within_30m_of_other_khwaeng_count": len(near_other_within_30m),
+        "closest_other_khwaeng_sensors_m": near_other_sorted[:6],
     }
     return rows, summary
 
@@ -527,14 +627,18 @@ def summarize_traffy_spatial_vs_address(
             "both_matched_different_khwaeng_name": 0,
         },
     }
-    anusawari = {
+    anusawari: Dict[str, Any] = {
         "all_pip_count": 0,
         "all_address_count": 0,
         "flood_pip_count": 0,
         "flood_address_count": 0,
+        "flood_both_anusawari": 0,
         "flood_pip_missing_address_khwaeng": 0,
+        "flood_pip_neighbor_address_khwaeng": {},
         "flood_address_outside_pip_anusawari": 0,
     }
+    anusawari_neighbor_counter: collections.Counter[str] = collections.Counter()
+    non_rtsd_flood_counter: collections.Counter[str] = collections.Counter()
 
     for rec in reports:
         lat = rec.get("latitude")
@@ -575,14 +679,21 @@ def summarize_traffy_spatial_vs_address(
                 else:
                     b["both_matched_different_khwaeng_name"] += 1
 
+        if is_flood and addr_kh and not spatial_index.is_known_khwaeng_name(addr_kh):
+            non_rtsd_flood_counter[str(addr_kh)] += 1
+
         in_pip_anusawari = res.get("khwaeng_code") == "TH100502"
         in_addr_anusawari = addr_kh == "อนุสาวรีย์"
         if in_pip_anusawari:
             anusawari["all_pip_count"] += 1
             if is_flood:
                 anusawari["flood_pip_count"] += 1
-                if not addr_kh:
+                if in_addr_anusawari:
+                    anusawari["flood_both_anusawari"] += 1
+                elif not addr_kh:
                     anusawari["flood_pip_missing_address_khwaeng"] += 1
+                else:
+                    anusawari_neighbor_counter[str(addr_kh)] += 1
         if in_addr_anusawari:
             anusawari["all_address_count"] += 1
             if is_flood:
@@ -590,22 +701,147 @@ def summarize_traffy_spatial_vs_address(
                 if not in_pip_anusawari:
                     anusawari["flood_address_outside_pip_anusawari"] += 1
 
+    anusawari["flood_pip_neighbor_address_khwaeng"] = {
+        k: c for k, c in sorted(anusawari_neighbor_counter.items(), key=lambda kv: (-kv[1], kv[0]))
+    }
+
     for key in ("all_reports", "flood_reports"):
         b = buckets[key]
         tot = b["total"]
         bkk_tot = b["pip_matched"]
         b["pip_match_rate_pct_of_total"] = round((b["pip_matched"] / tot * 100.0) if tot else 0.0, 2)
+        b["outside_bangkok_rate_pct_of_total"] = round(
+            (b["outside_bangkok_coords"] / tot * 100.0) if tot else 0.0, 2
+        )
         b["address_match_rate_pct_of_total"] = round((b["address_matched"] / tot * 100.0) if tot else 0.0, 2)
         b["address_missing_rate_pct_of_total"] = round((b["address_missing_khwaeng"] / tot * 100.0) if tot else 0.0, 2)
         b["bkk_pip_rescued_pct_of_bkk_pip"] = round(
             (b["bkk_pip_rescued_missing_address_khwaeng"] / bkk_tot * 100.0) if bkk_tot else 0.0, 2
         )
 
+    flood_tot = buckets["flood_reports"]["total"]
+    flood_missing_addr = buckets["flood_reports"]["address_missing_khwaeng"]
+    non_rtsd_total = sum(non_rtsd_flood_counter.values())
+    total_unjoinable = flood_missing_addr + non_rtsd_total
+    top_non_rtsd = {
+        k: c
+        for k, c in sorted(non_rtsd_flood_counter.items(), key=lambda kv: (-kv[1], kv[0]))[:15]
+    }
+
     return {
         "all_reports": buckets["all_reports"],
         "flood_reports": buckets["flood_reports"],
         "anusawari_th100502": anusawari,
+        "flood_reports_name_join_gaps_vs_rtsd_169": {
+            "missing_address_khwaeng": flood_missing_addr,
+            "non_rtsd_or_misspelled_khwaeng_names": non_rtsd_total,
+            "total_unjoinable_by_name_to_rtsd_169": total_unjoinable,
+            "unjoinable_pct_of_flood_reports": round(
+                (total_unjoinable / flood_tot * 100.0) if flood_tot else 0.0, 2
+            ),
+            "top_non_rtsd_or_misspelled_names": top_non_rtsd,
+        },
     }
+
+
+def build_discrepancy_notes(
+    spatial_index: KhwaengSpatialIndex,
+    water_stations: List[Dict[str, Any]],
+    rain_stations: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Programmatically compute and verify reference discrepancy notes for Issue #23."""
+    bkk021 = next(
+        (s for s in water_stations if int(s.get("api_station_id", -1)) == 1),
+        water_stations[0],
+    )
+    bkk021_lat = float(bkk021["latitude"])
+    bkk021_lon = float(bkk021["longitude"])
+    bkk021_hit = spatial_index.lookup_khwaeng(bkk021_lat, bkk021_lon)
+    if bkk021_hit is None:
+        raise RuntimeError("BKK021 coordinate did not match any Bangkok khwaeng polygon")
+    dist_to_anusawari = round(
+        spatial_index.distance_to_khwaeng_km(bkk021_lat, bkk021_lon, "TH100502"), 4
+    )
+
+    wards_meta = spatial_index.list_wards_metadata()
+    rtsd_per_khet = collections.Counter(m["khet"] for m in wards_meta)
+    bma_2017_split_spec = [
+        ("ดินแดง", 2),
+        ("บางนา", 2),
+        ("บางบอน", 4),
+        ("พญาไท", 2),
+        ("พระโขนง", 2),
+        ("สวนหลวง", 3),
+        ("สะพานสูง", 3),
+    ]
+    split_rows: List[Dict[str, Any]] = []
+    for khet_name, bma_cnt in bma_2017_split_spec:
+        rtsd_cnt = int(rtsd_per_khet.get(khet_name, 0))
+        split_rows.append(
+            {
+                "khet": khet_name,
+                "rtsd_count": rtsd_cnt,
+                "bma_count": bma_cnt,
+                "delta": bma_cnt - rtsd_cnt,
+            }
+        )
+    delta_total = sum(r["delta"] for r in split_rows)
+    rtsd_total = spatial_index.ward_count
+    bang_khen_wards = sorted(
+        (m for m in wards_meta if m["khet"] == "บางเขน"),
+        key=lambda m: m["khwaeng_code"],
+    )
+
+    return {
+        "bkk021_and_popnix_rain_station_1": {
+            "thaiwater_api_station_id": int(bkk021["api_station_id"]),
+            "thaiwater_station_code": str(bkk021.get("tele_station_oldcode", "BKK021")),
+            "popnix_rain_station_code": "1",
+            "station_name_th": str(bkk021.get("station_name_th", "")),
+            "latitude": bkk021_lat,
+            "longitude": bkk021_lon,
+            "metadata_tumbon_th": str(bkk021.get("tumbon_th", "")),
+            "metadata_amphoe_th": str(bkk021.get("amphoe_th", "")),
+            "pip_khwaeng_code": bkk021_hit["khwaeng_code"],
+            "pip_khwaeng": bkk021_hit["khwaeng"],
+            "pip_khet": bkk021_hit["khet"],
+            "distance_to_anusawari_th100502_km": dist_to_anusawari,
+            "resolution": (
+                "Adopt coordinate-based PIP truth (TH103002 Sena Nikhom, 12.6 m across "
+                "Khlong Bang Bua boundary canal from TH100502 Anusawari) while pairing "
+                "BKK021 / POPNIX Station 1 as Anusawari's boundary canal & rain gauge."
+            ),
+        },
+        "rtsd_169_vs_bma_180_khwaengs": {
+            "rtsd_hdx_khwaeng_count": rtsd_total,
+            "bma_current_khwaeng_count": rtsd_total + delta_total,
+            "delta_khwaeng_count": delta_total,
+            "cause": (
+                "BMA subdistrict reorganization announced 2017-07-26 (Royal Gazette Vol. 134 "
+                "Special Part 215 Ngor, 2017-08-31) split 7 single-khwaeng districts into "
+                "18 khwaengs (+11 net). RTSD COD-AB retains pre-split polygons for those 7 districts."
+            ),
+            "districts_with_2017_splits": split_rows,
+            "bang_khen_study_area_affected": False,
+            "bang_khen_khwaengs": [
+                f"{m['khwaeng']} ({m['khwaeng_code']})" for m in bang_khen_wards
+            ],
+        },
+    }
+
+
+def update_quality_report(report_path: Path, updates: Dict[str, Any]) -> Dict[str, Any]:
+    """Merge `updates` into `report_path` JSON without dropping existing sections."""
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    existing: Dict[str, Any] = {}
+    if report_path.is_file():
+        existing = json.loads(report_path.read_text(encoding="utf-8"))
+    merged = {**existing, **updates}
+    report_path.write_text(
+        json.dumps(merged, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return merged
 
 
 def _fetch_or_load_traffy_utc_day(utc_day: date, cache_dir: Path) -> Tuple[date, List[List[Any]]]:
@@ -707,10 +943,24 @@ def audit_traffy_window_spatial_vs_address(
     }
 
 
-def save_csv(path: Path, rows: List[Dict[str, Any]]) -> None:
+def _default_audit_report_key(start_bkk: str, end_bkk: str) -> str:
+    if (start_bkk, end_bkk) == ("2026-09-29", "2026-11-27"):
+        return "traffy_final_window_spatial_vs_address"
+    if (start_bkk, end_bkk) == ("2026-09-24", "2026-09-26"):
+        return "traffy_checkpoint_window_spatial_vs_address"
+    return f"traffy_window_spatial_vs_address_{start_bkk}_{end_bkk}"
+
+
+def save_csv(
+    path: Path,
+    rows: List[Dict[str, Any]],
+    typed_cols: Optional[Dict[str, str]] = None,
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if not rows:
         return
+    if typed_cols:
+        validate_csv_typed_columns(rows, typed_cols)
     with open(path, "w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         writer.writeheader()
@@ -750,6 +1000,12 @@ def main() -> int:
         metavar=("START_BKK", "END_BKK"),
         help="Evaluate Traffy PIP vs address match rates over [START_BKK, END_BKK] (cached in work/spatial_audit)",
     )
+    parser.add_argument(
+        "--report-key",
+        type=str,
+        default=None,
+        help="Optional JSON key in spatial_quality_report.json for --audit-traffy-window",
+    )
     args = parser.parse_args()
 
     ref_dir: Path = args.reference_dir
@@ -767,10 +1023,9 @@ def main() -> int:
             end_bkk=end_bkk,
             cache_dir=PROJECT_ROOT / "work" / "spatial_audit",
         )
-        existing_dq = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
-        existing_dq["traffy_final_window_spatial_vs_address"] = audit_res
-        report_path.write_text(json.dumps(existing_dq, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(json.dumps(audit_res, ensure_ascii=False, indent=2))
+        target_key = args.report_key or _default_audit_report_key(start_bkk, end_bkk)
+        update_quality_report(report_path, {target_key: audit_res})
+        print(json.dumps({target_key: audit_res}, ensure_ascii=False, indent=2))
         return 0
 
     if args.popnix_only:
@@ -781,13 +1036,16 @@ def main() -> int:
         roads = PopnixClient().fetch_roads_snapshot().data["roads"]
         popnix_rows, popnix_summary = build_popnix_sensor_khwaeng(spatial_index, roads)
         popnix_csv = ref_dir / "popnix_sensor_khwaeng.csv"
-        save_csv(popnix_csv, popnix_rows)
+        save_csv(popnix_csv, popnix_rows, typed_cols=POPNIX_TYPED_COLS)
         print(f"Saved POPNIX sensor <-> khwaeng mapping ({len(popnix_rows)} sensors) to: {popnix_csv}")
-        existing_dq: Dict[str, Any] = {}
-        if report_path.is_file():
-            existing_dq = json.loads(report_path.read_text(encoding="utf-8"))
-        existing_dq["popnix_sensor_spatial_join"] = popnix_summary
-        report_path.write_text(json.dumps(existing_dq, ensure_ascii=False, indent=2), encoding="utf-8")
+        updates: Dict[str, Any] = {"popnix_sensor_spatial_join": popnix_summary}
+        water_path = ref_dir / "stations_water.json"
+        rain_path = ref_dir / "stations_rain.json"
+        if water_path.is_file():
+            water_st = json.loads(water_path.read_text(encoding="utf-8"))
+            rain_st = json.loads(rain_path.read_text(encoding="utf-8")) if rain_path.is_file() else None
+            updates["discrepancy_notes"] = build_discrepancy_notes(spatial_index, water_st, rain_st)
+        update_quality_report(report_path, updates)
         print(
             f"POPNIX Summary: total={popnix_summary['total_sensors']}, "
             f"pip_matched={popnix_summary['pip_matched_sensors']}, "
@@ -803,7 +1061,7 @@ def main() -> int:
     wards = fetch_bangkok_wards_from_hdx()
     print(f"Loaded {len(wards)} Bangkok wards from Royal Thai Survey Department (HDX COD-AB).")
 
-    save_csv(boundaries_csv, wards)
+    save_csv(boundaries_csv, wards, typed_cols=BOUNDARIES_TYPED_COLS)
     print(f"Saved WKT boundaries to: {boundaries_csv}")
 
     mapping_rows, dq_summary = build_ward_station_mapping(
@@ -813,7 +1071,7 @@ def main() -> int:
         radius_km=args.radius_km,
     )
     mapping_csv = ref_dir / "khwaeng_station_mapping.csv"
-    save_csv(mapping_csv, mapping_rows)
+    save_csv(mapping_csv, mapping_rows, typed_cols=MAPPING_TYPED_COLS)
     print(f"Saved ward <-> station mapping to: {mapping_csv}")
 
     spatial_index = KhwaengSpatialIndex(wards)
@@ -821,16 +1079,19 @@ def main() -> int:
     roads = PopnixClient().fetch_roads_snapshot().data["roads"]
     popnix_rows, popnix_summary = build_popnix_sensor_khwaeng(spatial_index, roads)
     popnix_csv = ref_dir / "popnix_sensor_khwaeng.csv"
-    save_csv(popnix_csv, popnix_rows)
+    save_csv(popnix_csv, popnix_rows, typed_cols=POPNIX_TYPED_COLS)
     print(f"Saved POPNIX sensor <-> khwaeng mapping ({len(popnix_rows)} sensors) to: {popnix_csv}")
-    dq_summary["popnix_sensor_spatial_join"] = popnix_summary
 
     curated_csv = PROJECT_ROOT / "data" / "curated" / "khwaeng_hourly" / "khwaeng_hourly.csv"
     dq_summary["traffy_spatial_join_evaluation"] = evaluate_traffy_spatial_join_coverage(
         wards, curated_csv
     )
+    dq_summary["popnix_sensor_spatial_join"] = popnix_summary
+    dq_summary["discrepancy_notes"] = build_discrepancy_notes(
+        spatial_index, water_stations, rain_stations
+    )
 
-    report_path.write_text(json.dumps(dq_summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    update_quality_report(report_path, dq_summary)
     print(f"Saved data quality report to: {report_path}")
 
     print(

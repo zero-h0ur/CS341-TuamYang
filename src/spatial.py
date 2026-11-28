@@ -123,7 +123,14 @@ def parse_wkt_polygons(wkt: str) -> List[PolygonRings]:
 
 
 def _point_in_ring(lon: float, lat: float, ring: Ring) -> bool:
-    """Ray-casting point-in-ring test (inclusive of exact vertices)."""
+    """Half-open ray-casting point-in-ring test.
+
+    Exact ring vertices (within 1e-12 deg) return True; non-vertex boundary edges
+    follow standard half-open upward/downward crossing semantics (bottom and left
+    edges of an axis-aligned box test True; top and right edges test False).
+    Note: Athena/Trino `ST_Contains` strictly excludes polygon boundaries, so a
+    point lying on an exact boundary segment can differ between Python and SQL.
+    """
     inside = False
     n = len(ring)
     j = n - 1
@@ -133,7 +140,7 @@ def _point_in_ring(lon: float, lat: float, ring: Ring) -> bool:
         if abs(lon - xi) < 1e-12 and abs(lat - yi) < 1e-12:
             return True
         intersect = ((yi > lat) != (yj > lat)) and (
-            lon < (xj - xi) * (lat - yi) / (yj - yi + 1e-15) + xi
+            lon < (xj - xi) * (lat - yi) / (yj - yi) + xi
         )
         if intersect:
             inside = not inside
@@ -142,6 +149,11 @@ def _point_in_ring(lon: float, lat: float, ring: Ring) -> bool:
 
 
 def point_in_single_polygon(lon: float, lat: float, rings: PolygonRings) -> bool:
+    """Return True if (lon, lat) is in exterior ring `rings[0]` and outside all hole rings.
+
+    Exterior vertices are treated as inside, whereas points inside or on exact
+    vertices of interior hole rings (`rings[1:]`) are excluded (return False).
+    """
     if not rings:
         return False
     if not _point_in_ring(lon, lat, rings[0]):
@@ -285,6 +297,16 @@ class KhwaengSpatialIndex:
     def ward_count(self) -> int:
         return len(self._entries)
 
+    def is_known_khwaeng_name(self, khwaeng_name: Optional[str]) -> bool:
+        """Return True if `khwaeng_name` matches one of the official RTSD `name_th` entries."""
+        if not khwaeng_name or not isinstance(khwaeng_name, str):
+            return False
+        return khwaeng_name.strip() in self._by_name_only
+
+    def list_wards_metadata(self) -> List[Dict[str, Any]]:
+        """Return shallow copies of all loaded ward metadata dicts in index order."""
+        return [dict(meta) for meta, _bbox, _polys in self._entries]
+
     def lookup_khwaeng(self, lat: Any, lon: Any) -> Optional[Dict[str, Any]]:
         """Return matched Bangkok khwaeng metadata dict for (lat, lon), or None."""
         if not _is_valid_coord(lat, lon):
@@ -309,8 +331,10 @@ class KhwaengSpatialIndex:
             raise KeyError(f"Unknown khwaeng_code: {khwaeng_code}")
         return point_to_polygons_distance_km(float(lat), float(lon), entry[2])
 
-    def nearest_khwaeng(self, lat: float, lon: float) -> Tuple[Dict[str, Any], float]:
-        """Return (nearest_ward_meta, boundary_dist_km) for (lat, lon)."""
+    def nearest_khwaeng(self, lat: Any, lon: Any) -> Optional[Tuple[Dict[str, Any], float]]:
+        """Return (nearest_ward_meta, boundary_dist_km) for valid (lat, lon), or None if invalid."""
+        if not _is_valid_coord(lat, lon):
+            return None
         hit = self.lookup_khwaeng(lat, lon)
         if hit is not None:
             return hit, 0.0
