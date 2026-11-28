@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at_bkk": "2026-11-28T23:52:29+07:00",
+  "updated_at_bkk": "2026-11-29T00:16:48+07:00",
   "latest_hour_bkk": "2026-11-27T23:00:00+07:00",
   "latest_label_th": "27 พ.ย. 2569 23:00",
   "default_month_id": "2026-11",
@@ -43,6 +43,26 @@
         "overflow_hours": 18,
         "road_10cm_hours": 70,
         "highlight_days_count": 8
+      }
+    },
+    {
+      "id": "2026-09",
+      "label_th": "ก.ย. 2569",
+      "full_label_th": "กันยายน 2569",
+      "start_dt": "2026-09-29",
+      "end_dt": "2026-09-30",
+      "total_days": 2,
+      "total_hours": 33,
+      "completeness": {
+        "canal_pct": 100.0,
+        "road_pct": 93.9,
+        "rain_pct": 69.7,
+        "traffy_days_available": 2
+      },
+      "summary": {
+        "overflow_hours": 33,
+        "road_10cm_hours": 31,
+        "highlight_days_count": 2
       }
     }
   ]

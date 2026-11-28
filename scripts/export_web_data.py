@@ -1419,20 +1419,30 @@ def export_monthly_data(
     min_bank_msl: float,
     exported_at_bkk: str,
 ) -> Dict[str, Path]:
-    """Export dynamic monthly archive (monthly/index.json + monthly/YYYY-MM.json)
-    from data/curated/anusawari_hourly/anusawari_hourly.jsonl.
+    """Export dynamic monthly archive (monthly/index.json + monthly/YYYY-MM.json).
+
+    Rows come from the fixed study snapshot (data/curated/anusawari_hourly/) plus, when present,
+    hours built after the study window by `run_anusawari_curated.py --live`
+    (data/curated_live/anusawari_hourly/). Snapshot rows win on overlap so the
+    report window never changes.
     """
-    jsonl_path = project_root / "data" / "curated" / "anusawari_hourly" / "anusawari_hourly.jsonl"
-    if not jsonl_path.exists():
+    snapshot_path = project_root / "data" / "curated" / "anusawari_hourly" / "anusawari_hourly.jsonl"
+    live_path = project_root / "data" / "curated_live" / "anusawari_hourly" / "anusawari_hourly.jsonl"
+    if not snapshot_path.exists():
         return {}
 
-    by_month: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
-    all_rows: List[Dict[str, Any]] = []
-    for line in jsonl_path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
+    rows_by_hour: Dict[Tuple[str, int], Dict[str, Any]] = {}
+    for path in (live_path, snapshot_path):
+        if not path.exists():
             continue
-        r = json.loads(line)
-        all_rows.append(r)
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                r = json.loads(line)
+                rows_by_hour[(r["dt"], int(r["hour"]))] = r
+
+    by_month: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    all_rows: List[Dict[str, Any]] = [rows_by_hour[k] for k in sorted(rows_by_hour)]
+    for r in all_rows:
         by_month[r["dt"][:7]].append(r)
 
     if not all_rows:
@@ -1446,8 +1456,6 @@ def export_monthly_data(
     for month_id in sorted(by_month.keys(), reverse=True):
         m_rows = sorted(by_month[month_id], key=lambda x: (x["dt"], int(x["hour"])))
         distinct_days = sorted({r["dt"] for r in m_rows})
-        if len(distinct_days) < 7:
-            continue
 
         timeline: List[Dict[str, Any]] = []
         daily_map: Dict[str, Dict[str, Any]] = {}
