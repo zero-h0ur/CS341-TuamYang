@@ -5,7 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from datetime import datetime, timedelta, timezone
 from scripts.export_web_data import export_web_data
+from scripts.run_anusawari_curated import resolve_end_ts_bkk
 from src.curated.thresholds import RISK_TIERS, classify_risk_tier
 
 
@@ -135,6 +137,40 @@ class TestExportWebData(unittest.TestCase):
         floors = self.comparison["home_summary_metrics"]["canal_house_thresholds"]
         self.assertEqual(len(floors["sep24_26"]), 3)
         self.assertEqual(len(floors["sep30_oct03"]), 3)
+
+    def test_monthly_archive_and_end_ts_resolver(self):
+        self.assertIn("monthly_index", self.paths)
+        idx = json.loads(self.paths["monthly_index"].read_text(encoding="utf-8"))
+        month_ids = [m["id"] for m in idx["months"]]
+        self.assertIn("2026-10", month_ids)
+        self.assertIn("2026-11", month_ids)
+        self.assertEqual(idx["default_month_id"], month_ids[0])
+
+        oct_doc = json.loads(self.paths["monthly_2026-10"].read_text(encoding="utf-8"))
+        self.assertEqual(oct_doc["total_days"], 31)
+        self.assertEqual(oct_doc["total_hours"], 744)
+        self.assertGreaterEqual(len(oct_doc["highlight_days"]), 5)
+        self.assertIn("traffy_available", oct_doc["daily_summary"][0])
+
+        # Verify monthly_house_impact respects physical guard (overflow_hours == 18 in Oct, 0 in Nov)
+        oct_imp = oct_doc["monthly_house_impact"]
+        self.assertEqual(oct_imp["overflow_hours"], 18)
+        self.assertEqual(oct_imp["peak_canal_hour"]["label_th"], "1 ต.ค. 19:00")
+        by_floor = {p["floor_above_bank_cm"]: p for p in oct_imp["house_profiles"]}
+        self.assertEqual(by_floor[0]["hours_entered"], 18)
+        self.assertEqual(by_floor[0]["max_depth_in_house_cm"], 18)
+        self.assertIn("พรมปูพื้น / ของวางบนพื้น", by_floor[0]["items_reached"])
+        self.assertEqual(by_floor[20]["hours_entered"], 0)
+
+        nov_doc = json.loads(self.paths["monthly_2026-11"].read_text(encoding="utf-8"))
+        self.assertEqual(nov_doc["monthly_house_impact"]["overflow_hours"], 0)
+
+        # Verify --end resolver behavior
+        bkk = timezone(timedelta(hours=7))
+        fake_now = datetime(2026, 12, 1, 9, 0, tzinfo=bkk)
+        self.assertEqual(resolve_end_ts_bkk(None, "auto", True, now_bkk=fake_now), "2026-11-30 23:00")
+        self.assertEqual(resolve_end_ts_bkk("2026-11-29", "auto", True, now_bkk=fake_now), "2026-11-29 23:00")
+        self.assertEqual(resolve_end_ts_bkk("2026-11-29", "snapshot", True, now_bkk=fake_now), "2026-11-27 23:00")
 
     def test_comparison_no_combined_row_and_continuity_audit(self):
         self.assertFalse(self.comparison["has_combined_row"])

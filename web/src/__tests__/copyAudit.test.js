@@ -11,6 +11,7 @@ function readAllActiveSourceText() {
     "App.jsx",
     "StoryPages.jsx",
     "ExplorePage.jsx",
+    "MonthlyPage.jsx",
     "components/StackedTimelineChart.jsx",
     "components/ComparisonSection.jsx",
     "components/House2DCrossSection.jsx",

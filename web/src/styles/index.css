@@ -329,8 +329,22 @@ td { white-space: nowrap; }
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
-  margin-bottom: clamp(26px, 4vw, 42px);
+  margin-bottom: 20px;
 }
+.monthly-cta-card {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px 24px;
+  margin-bottom: clamp(26px, 4vw, 42px);
+  padding: clamp(18px, 2.5vw, 24px);
+  border: 1.5px solid #b9cfc0;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #ffffff 0%, #eff5ef 100%);
+}
+.monthly-cta-card h2 { font-size: 1.25rem; margin: 4px 0; }
+.monthly-cta-card p { max-width: 62ch; }
 .event-card, .summary-3lines, .timeline-card, .comparison-card {
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -528,6 +542,68 @@ td { white-space: nowrap; }
 }
 .house-threshold-box h3 { font-size: 1.05rem; color: var(--pine); margin-bottom: 4px; }
 .house-threshold-box td { white-space: normal; }
+
+/* Monthly Tab (ติดตามรายเดือน) */
+.month-pills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+.completeness-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-bottom: 18px;
+  padding: 11px 16px;
+  border-radius: 8px;
+  background: var(--tint);
+  font-size: 0.88rem;
+  color: var(--ink);
+}
+.monthly-overview-card {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: clamp(16px, 2.5vw, 24px);
+  background: var(--surface);
+  margin-bottom: 24px;
+}
+.daily-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+.day-tile {
+  display: grid;
+  gap: 5px;
+  text-align: left;
+  padding: 9px 10px;
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+}
+.day-tile.has-road { border-color: #d9a074; background: #fff9f2; }
+.day-tile.has-overflow { border-color: #c2410c; background: #fff1eb; }
+.day-tile.selected { border-color: var(--pine); box-shadow: 0 0 0 2px rgba(22, 81, 68, 0.22); }
+.day-tile-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+.day-tile-head strong { font-size: 1rem; color: var(--ink); }
+.day-badge { font-size: 0.7rem; padding: 1px 6px; border-radius: 99px; font-weight: 650; }
+.badge-ov { background: #dc2626; color: #fff; }
+.badge-road { background: #d97706; color: #fff; }
+.badge-ok { background: #dde8df; color: var(--pine); }
+.day-tile-meta { display: grid; gap: 1px; font-size: 0.75rem; color: var(--muted); }
+.monthly-drilldown {
+  margin-bottom: 36px;
+}
+.drilldown-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
 
 @media (max-width: 767px) {
   .event-cards-grid, .comparison-grid, .window-tabs, .card-metrics { grid-template-columns: minmax(0, 1fr); }

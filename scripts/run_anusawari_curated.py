@@ -10,6 +10,7 @@ import argparse
 import csv
 import json
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,7 +18,40 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.curated.anusawari_analyzer import AnusawariAnalyzer  # noqa: E402
-from src.curated.anusawari_builder import AnusawariCuratedBuilder  # noqa: E402
+from src.curated.anusawari_builder import (  # noqa: E402
+    AnusawariCuratedBuilder,
+    DEFAULT_END_TS_BKK,
+)
+
+BKK = timezone(timedelta(hours=7))
+
+
+def resolve_end_ts_bkk(
+    end_arg: str | None,
+    source: str,
+    has_trusted_popnix: bool,
+    now_bkk: datetime | None = None,
+) -> str:
+    """Resolve --end CLI argument into 'YYYY-MM-DD HH:MM' (Bangkok time).
+
+    - snapshot mode always uses DEFAULT_END_TS_BKK for reproducible CI replay.
+    - explicit --end accepts 'YYYY-MM-DD' (normalized to 'YYYY-MM-DD 23:00') or 'YYYY-MM-DD HH:MM'.
+    - auto mode with local trusted partitions defaults to yesterday 23:00 BKK.
+    """
+    if source == "snapshot":
+        return DEFAULT_END_TS_BKK
+    if end_arg:
+        clean = end_arg.strip().replace("T", " ")
+        if len(clean) == 10:
+            datetime.strptime(clean, "%Y-%m-%d")
+            return f"{clean} 23:00"
+        datetime.strptime(clean[:16], "%Y-%m-%d %H:%M")
+        return clean[:16]
+    if not has_trusted_popnix:
+        return DEFAULT_END_TS_BKK
+    ref = now_bkk or datetime.now(BKK)
+    yesterday = (ref - timedelta(days=1)).strftime("%Y-%m-%d")
+    return f"{yesterday} 23:00"
 
 
 def main() -> int:
@@ -26,10 +60,22 @@ def main() -> int:
         "--source", choices=("auto", "snapshot"), default="auto",
         help="Use source partitions when available, or replay the saved curated JSONL snapshot.",
     )
+    parser.add_argument(
+        "--end", default=None,
+        help="End date/time in Bangkok time (YYYY-MM-DD or 'YYYY-MM-DD HH:MM'). Defaults to yesterday 23:00 when trusted partitions exist.",
+    )
     args = parser.parse_args()
     print("=== Building Issue #24 Curated Tables for Khwaeng Anusawari ===")
     builder = AnusawariCuratedBuilder(base_dir=ROOT)
-    built = builder.build_all(prefer_trusted=args.source != "snapshot")
+    has_trusted_popnix = (builder.trusted_dir / "popnix_roads").exists() and any(
+        (builder.trusted_dir / "popnix_roads").rglob("*.jsonl")
+    )
+    end_ts_bkk = resolve_end_ts_bkk(args.end, args.source, has_trusted_popnix)
+    print(f"  - End timestamp (BKK): {end_ts_bkk}")
+    built = builder.build_all(
+        end_ts_bkk=end_ts_bkk,
+        prefer_trusted=args.source != "snapshot",
+    )
     print(f"  - Input source: {built['input_source']}")
     saved_tables = builder.save_tables(built)
 

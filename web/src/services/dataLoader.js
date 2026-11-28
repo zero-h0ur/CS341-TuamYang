@@ -18,6 +18,17 @@ export function isDebugFixtureEnabled(search = typeof window !== "undefined" ? w
   return Boolean(import.meta.env.DEV && new URLSearchParams(search).get("debug") === "1");
 }
 
+export async function loadMonthlyIndex() {
+  return fetchJson("monthly/index.json");
+}
+
+export async function loadMonthData(monthId) {
+  if (!/^\d{4}-\d{2}$/.test(monthId)) {
+    throw new Error(`รูปแบบเดือนไม่ถูกต้อง: ${monthId}`);
+  }
+  return fetchJson(`monthly/${monthId}.json`);
+}
+
 export async function loadStaticBundle() {
   const [meta, station, replayW1, replayW2, comparison, khwaengMap] = await Promise.all([
     fetchJson("meta.json"),
