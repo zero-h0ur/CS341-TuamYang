@@ -18,6 +18,10 @@ Rule sources:
   - reference/traffy_schema_contract.md: read a partition only when the
     manifest is SUCCESS and batch_id / records_sha256 match; ticket_id is the
     dedupe key; missing coordinates are flagged, not dropped.
+  - POPNIX road sensors and rain (issue #21 contract, issue #22): null is not
+    zero, 20 cm is the highest value the road sensors report, and the sensor
+    snapshot is only trusted for the day it was taken. Thresholds below were
+    set from a scan of 2026-09-29 .. 2026-11-27.
 """
 
 from __future__ import annotations
@@ -54,6 +58,16 @@ TELE_INTERVAL_MINUTES = 10
 HOURLY_STATIONS = {2599}               # C.12 Samsen reports hourly
 # Bangkok bounding box with a small margin (lat, lon)
 BKK_BBOX = {"lat": (13.45, 14.00), "lon": (100.30, 100.96)}
+
+# POPNIX road sensors (api_roads.php frames) and rain (api_rain.php)
+POPNIX_FRAME_STEP_S = 600               # one value every 10 minutes
+POPNIX_FRAME_N = 145                    # slot 0 is 23:50 of the previous day
+POPNIX_DEPTH_CEILING_CM = 20.0          # highest value seen in 60 days; deeper water still reads 20
+POPNIX_MIN_DAY_COVERAGE = 0.9           # share of non-null slots needed to judge a whole day
+POPNIX_LOW_VARIANCE_CM = 1.0            # wet all day but moving <= 1 cm: offset, not water (FL.SLG.01)
+POPNIX_MIN_FRAME_SHARE = 0.8            # sensors with frames / sensors in the batch
+POPNIX_MAX_NULL_SHARE = 0.5             # per sensor-day, above this the day is flagged
+POPNIX_SNAPSHOT_MAX_LAG_H = 36.0        # level/msg_fail apply only if the snapshot is this close
 
 ENVELOPE_REQUIRED = ("envelope_version", "batch_id", "data_type", "ingested_at_utc",
                      "ingested_at_bkk", "record_count", "data")
@@ -511,6 +525,145 @@ def validate_waterlevel_history(env: Dict[str, Any], water_stations: List[Dict[s
     return rep
 
 
+# --- POPNIX: road sensor depth, one service day (issue #22) ---------------
+
+def _popnix_envelope(rep: Report, env: Any, expected_type: str) -> Optional[datetime]:
+    """Shared POPNIX checks. Returns the start of the service day (BKK) or None if unusable."""
+    if not _check_envelope(rep, env, expected_type):
+        return None
+    try:
+        day = datetime.strptime(str(env.get("service_date_bkk")), "%Y-%m-%d").replace(tzinfo=BKK)
+    except ValueError:
+        rep.add("service_date_parseable", False, FAIL,
+                f"service_date_bkk is YYYY-MM-DD (got {env.get('service_date_bkk')!r})")
+        return None
+    rep.add("service_date_parseable", True, FAIL, "service_date_bkk is YYYY-MM-DD")
+    ingested = _parse_iso(env.get("ingested_at_bkk"))
+    closed = ingested is not None and ingested >= day + timedelta(days=1)
+    rep.add("closed_day", closed, WARN,
+            "Batch was ingested after the service day ended (otherwise later slots are still empty)")
+    rep.add("non_empty", len(env["data"]) > 0, FAIL, "Batch has at least one record")
+    return day
+
+
+def _sensor_day_flags(values: List[Any]) -> List[str]:
+    """Whole-day patterns that mean the readings are not standing water."""
+    today = values[1:]
+    seen = [v for v in today if v is not None]
+    if not today or len(seen) < POPNIX_MIN_DAY_COVERAGE * len(today) or min(seen) <= 0:
+        return []
+    if len(set(seen)) == 1:
+        # A flat 20 is water at or above the ceiling; any other flat value is a stuck sensor.
+        return ["PLATEAU_AT_CEILING"] if seen[0] >= POPNIX_DEPTH_CEILING_CM else ["STUCK_DAY"]
+    if max(seen) - min(seen) <= POPNIX_LOW_VARIANCE_CM:
+        return ["LOW_VARIANCE_ALLDAY"]
+    return []
+
+
+def validate_popnix_roads(env: Dict[str, Any]) -> Report:
+    rep = Report(env)
+    day = _popnix_envelope(rep, env, "popnix_roads")
+    if day is None or not env["data"]:
+        return rep
+    data = env["data"]
+
+    meta = env.get("frames_meta") if isinstance(env.get("frames_meta"), dict) else {}
+    expected_t0 = (day - timedelta(minutes=10)).strftime("%Y-%m-%d %H:%M:%S")
+    rep.add("frames_step", meta.get("step") == POPNIX_FRAME_STEP_S, FAIL,
+            f"frames_meta.step == {POPNIX_FRAME_STEP_S} s (got {meta.get('step')!r})")
+    rep.add("frames_length", meta.get("n") == POPNIX_FRAME_N, FAIL,
+            f"frames_meta.n == {POPNIX_FRAME_N} (got {meta.get('n')!r})")
+    rep.add("frames_start", meta.get("t0") == expected_t0, FAIL,
+            f"frames_meta.t0 == {expected_t0} (slot 0 is 23:50 of the day before; got {meta.get('t0')!r})")
+
+    required = ("code", "lat", "lng", "level", "msg_fail", "values")
+    bad_schema = [r.get("code") if isinstance(r, dict) else i for i, r in enumerate(data)
+                  if not isinstance(r, dict) or any(k not in r for k in required)]
+    if not rep.add("record_required_fields", not bad_schema, FAIL,
+                   f"Every record has {', '.join(required)}", bad_schema):
+        return rep
+
+    codes = [r["code"] for r in data]
+    dups = sorted({c for c in codes if codes.count(c) > 1}, key=str)
+    rep.add("unique_sensor", not dups, FAIL, "One record per sensor code", dups)
+
+    bad_len, negative, above, no_frames, mostly_null, bad_coord = [], [], [], [], [], []
+    for r in data:
+        code, values = r["code"], r["values"]
+        if values is None:
+            no_frames.append(code)
+            rep.flag(code, "NO_FRAMES")
+            continue
+        if not isinstance(values, list) or len(values) != POPNIX_FRAME_N:
+            bad_len.append({"sensor": code, "length": len(values) if isinstance(values, list) else None})
+            continue
+        for i, v in enumerate(values):
+            if v is None:
+                continue
+            if not _is_num(v) or v < 0:
+                negative.append({"sensor": code, "slot": i, "value": v})
+            elif v > POPNIX_DEPTH_CEILING_CM:
+                above.append({"sensor": code, "slot": i, "value": v})
+        nulls = sum(v is None for v in values[1:]) / (POPNIX_FRAME_N - 1)
+        if nulls > POPNIX_MAX_NULL_SHARE:
+            mostly_null.append({"sensor": code, "null_share": round(nulls, 3)})
+            rep.flag(code, "MOSTLY_NULL")
+        for f in _sensor_day_flags(values):
+            rep.flag(code, f)
+        if any(_is_num(v) and v >= POPNIX_DEPTH_CEILING_CM for v in values[1:]):
+            rep.flag(code, "DEPTH_CENSORED")
+        if not in_bangkok(r.get("lat"), r.get("lng")):
+            bad_coord.append(code)
+            rep.flag(code, "BAD_COORDINATES")
+
+    rep.add("values_length", not bad_len, FAIL, f"Every values list has {POPNIX_FRAME_N} slots", bad_len)
+    rep.add("depth_non_negative", not negative, FAIL, "Depth values are numbers >= 0 (null allowed)", negative)
+    rep.add("depth_within_ceiling", not above, WARN,
+            f"Depth <= {POPNIX_DEPTH_CEILING_CM} cm (a larger value means the source changed its scale)", above)
+    with_frames = len(data) - len(no_frames)
+    share = with_frames / len(data)
+    rep.add("frame_coverage", share >= POPNIX_MIN_FRAME_SHARE, WARN,
+            f"{with_frames}/{len(data)} sensors have frames (share {share:.2f} >= {POPNIX_MIN_FRAME_SHARE})",
+            no_frames, count=len(no_frames))
+    rep.add("sensor_day_mostly_reported", not mostly_null, WARN,
+            f"Null share per sensor-day <= {POPNIX_MAX_NULL_SHARE}", mostly_null)
+    rep.add("coordinates_in_bangkok", not bad_coord, WARN, "Sensor coordinates inside the Bangkok bbox", bad_coord)
+
+    def flagged(name: str) -> List[str]:
+        return sorted(c for c, fl in rep.record_flags.items() if name in fl)
+
+    stuck, low = flagged("STUCK_DAY"), flagged("LOW_VARIANCE_ALLDAY")
+    rep.add("no_stuck_sensor_day", not stuck, WARN,
+            "No sensor holds one non-zero value below the ceiling all day (excluded from wet counts)", stuck)
+    rep.add("no_low_variance_wet_day", not low, WARN,
+            f"No sensor is wet all day while moving <= {POPNIX_LOW_VARIANCE_CM} cm "
+            "(offset drift; excluded from wet counts)", low)
+    plateau = flagged("PLATEAU_AT_CEILING")
+    rep.add("no_ceiling_plateau", not plateau, WARN,
+            f"No sensor reads {POPNIX_DEPTH_CEILING_CM} cm all day (kept: water at least that deep, depth unknown)",
+            plateau)
+
+    # The sensor list (level, msg_fail) is a snapshot taken at ingestion time. It only
+    # describes the service day when it was taken right after that day.
+    snap = _parse_iso(env.get("sensors_snapshot_at_bkk"))
+    lag_h = (snap - (day + timedelta(days=1))).total_seconds() / 3600 if snap else None
+    contemporaneous = lag_h is not None and -1 <= lag_h <= POPNIX_SNAPSHOT_MAX_LAG_H
+    if contemporaneous:
+        off = []
+        for r in data:
+            if r.get("level") == "off" or r.get("msg_fail"):
+                off.append({"sensor": r["code"], "msg_fail": r.get("msg_fail")})
+                rep.flag(r["code"], "OUT_OF_SERVICE")
+        rep.add("no_sensor_out_of_service", not off, WARN,
+                "No sensor is marked off or has msg_fail in the snapshot (excluded for this day)", off)
+    else:
+        rep.add("snapshot_matches_day", False, WARN,
+                "Sensor snapshot was not taken right after the service day "
+                f"(lag {None if lag_h is None else round(lag_h, 1)} h > {POPNIX_SNAPSHOT_MAX_LAG_H} h); "
+                "level/msg_fail are not applied, only the frames are used")
+    return rep
+
+
 # --- dispatcher -------------------------------------------------------------
 
 def validate_envelope(env: Dict[str, Any], *, water_stations: List[Dict[str, Any]],
@@ -526,6 +679,8 @@ def validate_envelope(env: Dict[str, Any], *, water_stations: List[Dict[str, Any
         rep = validate_rain(env, rain_stations)
     elif dtype == "traffy":
         rep = validate_traffy(env, manifest)
+    elif dtype == "popnix_roads":
+        rep = validate_popnix_roads(env)
     else:
         rep = Report(env if isinstance(env, dict) else {})
         rep.add("known_data_type", False, FAIL, f"Unknown data_type {dtype!r}")
