@@ -1,0 +1,28 @@
+{
+  "is_synthetic_test_fixture": true,
+  "warning_th": "ข้อมูลสังเคราะห์สำหรับทดสอบระบบเท่านั้น (Dev-Only) ไม่ใช่ข้อมูลจริงของแขวงอนุสาวรีย์",
+  "fixtures": [
+    {
+      "id": "SYNTHETIC_ANOMALY",
+      "label_th": "ทดสอบสถานะ: เซ็นเซอร์ผิดปกติ (ANOMALY)",
+      "data_status": "ANOMALY",
+      "risk_tier": "SUSPECT_DATUM",
+      "usable_for_freeboard": false,
+      "min_freeboard_m": null,
+      "min_freeboard_cm": null,
+      "quality_flag": "SYNTHETIC_SUSPECT_DATUM",
+      "reason_th": "จำลองกรณีเซ็นเซอร์วัดระดับน้ำผิดฐานอ้างอิง — ระบบต้องล็อกฉาก 3D และไม่คำนวณระดับความเสี่ยงน้ำท่วมอัตโนมัติ"
+    },
+    {
+      "id": "SYNTHETIC_NO_DATA",
+      "label_th": "ทดสอบสถานะ: ไม่มีข้อมูลโทรมาตร (NO_DATA)",
+      "data_status": "NO_DATA",
+      "risk_tier": "NO_TELEMETRY",
+      "usable_for_freeboard": true,
+      "min_freeboard_m": null,
+      "min_freeboard_cm": null,
+      "quality_flag": "NO_TELEMETRY",
+      "reason_th": "จำลองกรณีขาดสัญญาณโทรมาตร — ระบบต้องล็อกฉาก 3D และห้ามเดาค่าระดับน้ำเป็น 0"
+    }
+  ]
+}

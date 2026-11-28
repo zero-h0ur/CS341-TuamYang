@@ -1,0 +1,79 @@
+{
+  "api_station_id": 1,
+  "tele_station_oldcode": "BKK021",
+  "station_name_th": "คลองลาดพร้าว วัดบางบัว",
+  "canal_name_th": "คลองบางบัว",
+  "amphoe_th": "บางเขน",
+  "tumbon_th": "อนุสาวรีย์",
+  "location_note": "สถานีตั้งอยู่ในแขวงอนุสาวรีย์ เขตบางเขน",
+  "latitude": 13.85402,
+  "longitude": 100.58746,
+  "min_bank_msl": 2.2,
+  "ground_level_msl": -0.33,
+  "quality_flag": "NORMAL",
+  "usable_for_freeboard": true,
+  "paired_rain_station": {
+    "api_station_id": 1,
+    "station_name_th": "คลองลาดพร้าว วัดบางบัว",
+    "quality_flag": "OK",
+    "usable_for_rainfall": true
+  },
+  "event_completeness": {
+    "valid_10min_slots": 421,
+    "expected_10min_slots": 432,
+    "completeness_pct": 97.45,
+    "missing_10min_slots": [
+      "2026-09-26 22:10",
+      "2026-09-26 22:20",
+      "2026-09-26 22:30",
+      "2026-09-26 22:40",
+      "2026-09-26 22:50",
+      "2026-09-26 23:00",
+      "2026-09-26 23:10",
+      "2026-09-26 23:20",
+      "2026-09-26 23:30",
+      "2026-09-26 23:40",
+      "2026-09-26 23:50"
+    ],
+    "hours_with_telemetry": 71,
+    "expected_hours": 72
+  },
+  "baseline_percentiles": {
+    "label_th": "ช่วงอ้างอิง 1–23 ก.ย. 2569",
+    "start_date": "2026-09-01",
+    "end_date": "2026-09-23",
+    "n_readings": 3304,
+    "expected_slots": 3312,
+    "completeness_pct": 99.76,
+    "waterlevel_msl": {
+      "min": 0.925,
+      "p10": 1.011,
+      "p25": 1.075,
+      "p50": 1.152,
+      "p75": 1.453,
+      "p90": 1.74,
+      "p95": 1.977,
+      "max": 2.355
+    },
+    "freeboard_m": {
+      "min": -0.155,
+      "p10": 0.46,
+      "p25": 0.747,
+      "p50": 1.047,
+      "p75": 1.125,
+      "p90": 1.189,
+      "p95": 1.218,
+      "max": 1.275
+    },
+    "freeboard_cm": {
+      "min": -15.5,
+      "p10": 46.0,
+      "p25": 74.7,
+      "p50": 104.8,
+      "p75": 112.5,
+      "p90": 118.9,
+      "p95": 121.8,
+      "max": 127.5
+    }
+  }
+}

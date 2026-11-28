@@ -1,0 +1,19 @@
+{
+  "khwaeng": "อนุสาวรีย์",
+  "khet": "บางเขน",
+  "corridor": "แนวคลองลาดพร้าว–คลองบางบัว",
+  "station_location_note": "สถานีตั้งอยู่ในแขวงอนุสาวรีย์ เขตบางเขน",
+  "station": {
+    "api_station_id": 1,
+    "station_name_th": "คลองลาดพร้าว วัดบางบัว",
+    "canal_name_th": "คลองบางบัว",
+    "latitude": 13.85402,
+    "longitude": 100.58746,
+    "reference_radius_km": 2.0
+  },
+  "report_centroid": {
+    "latitude": 13.87236,
+    "longitude": 100.61084,
+    "note": "พิกัดเฉลี่ยของรายงาน Traffy Fondue ในแขวงอนุสาวรีย์ (ไม่ใช่ตำแหน่งสถานี)"
+  }
+}

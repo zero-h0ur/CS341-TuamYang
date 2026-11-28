@@ -28,5 +28,7 @@ data/trusted/traffy/
 data/processed/traffy/
 data/quarantine/traffy/
 dist/
+web/dist/
+node_modules/
 .aws-sam/
 

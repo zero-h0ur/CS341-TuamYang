@@ -1,0 +1,127 @@
+{
+  "schema_version": "4.0",
+  "exported_at_bkk": "2026-11-28T15:03:55+07:00",
+  "scope": {
+    "khwaeng": "อนุสาวรีย์",
+    "khet": "บางเขน",
+    "corridor": "แนวคลองลาดพร้าว–คลองบางบัว",
+    "banner_text": "ครอบคลุมเฉพาะแขวงอนุสาวรีย์ เขตบางเขน (แนวคลองลาดพร้าว–คลองบางบัว) — เหตุการณ์ 24–26 ก.ย. 2569 (เวลาไทย) พื้นที่อื่นยังไม่มีข้อมูล",
+    "station_location_note": "สถานีตั้งอยู่ในแขวงอนุสาวรีย์ เขตบางเขน",
+    "paired_water_station": {
+      "api_station_id": 1,
+      "station_name_th": "คลองลาดพร้าว วัดบางบัว",
+      "canal_name_th": "คลองบางบัว"
+    },
+    "paired_rain_station": {
+      "api_station_id": 1,
+      "station_name_th": "คลองลาดพร้าว วัดบางบัว"
+    },
+    "rationale": "จำกัดขอบเขตกรณีศึกษาเฉพาะแขวงอนุสาวรีย์ เขตบางเขน แนวคลองลาดพร้าว–คลองบางบัว ซึ่งเป็นพื้นที่ที่มีสถานีโทรมาตรวัดระดับน้ำและน้ำฝนตั้งอยู่ในแขวงโดยตรง และเกิดเหตุการณ์น้ำล้นตลิ่งจริงในช่วง 24–26 ก.ย. 2569",
+    "limitations": [
+      "แยกผลของระดับน้ำออกจากผลของพายุไม่ได้",
+      "ข้อมูลครอบคลุมเฉพาะแขวงเดียว (แขวงอนุสาวรีย์) และเหตุการณ์พายุเดียว (24–26 ก.ย. 2569) ไม่สามารถสรุปเหมารวมไปพื้นที่หรือพายุอื่นได้",
+      "รายงาน Traffy Fondue เป็นเพียงคำร้องที่ประชาชนแจ้งเข้ามา ไม่ใช่จำนวนจุดน้ำท่วมจริงทั้งหมด และอาจมีการแจ้งซ้ำ",
+      "ค่าอ้างอิงปกติคำนวณเฉพาะช่วง 1–23 ก.ย. 2569 ของสถานีที่จับคู่ ไม่ใช่ค่าเฉลี่ยระยะยาวหลายปี",
+      "แบบจำลองบ้าน 3 มิติเป็นบ้านตัวอย่างสมมติ ไม่ได้ใช้ระดับพื้นบ้านจริงรายหลัง"
+    ]
+  },
+  "timezone": "Asia/Bangkok",
+  "utc_offset": "+07:00",
+  "event_window": {
+    "label_th": "เหตุการณ์พายุ 24–26 ก.ย. 2569 (เวลาไทย)",
+    "dates_bkk": [
+      "2026-09-24",
+      "2026-09-25",
+      "2026-09-26"
+    ],
+    "start_bkk": "2026-09-24T00:00:00+07:00",
+    "end_bkk": "2026-09-26T23:59:59+07:00",
+    "start_utc": "2026-09-23T17:00:00Z",
+    "end_utc": "2026-09-26T16:59:59Z",
+    "expected_hours": 72,
+    "expected_10min_slots": 432,
+    "verified_first_utc": "2026-09-23T17:00:00Z",
+    "verified_last_utc": "2026-09-26T16:00:00Z"
+  },
+  "risk_tiers": [
+    {
+      "id": "CRITICAL_OVERFLOW",
+      "label_th": "ล้นตลิ่ง",
+      "range_th": "≤ 0 ซม. (น้ำสูงกว่าหรือเสมอสันตลิ่ง)",
+      "min_freeboard_m": null,
+      "max_freeboard_m": 0.0,
+      "min_inclusive": false,
+      "max_inclusive": true,
+      "color": "#dc2626",
+      "is_overflow": true,
+      "is_telemetry_tier": true
+    },
+    {
+      "id": "HIGH_ALERT",
+      "label_th": "ใกล้ล้นตลิ่ง",
+      "range_th": "มากกว่า 0 ถึง +50 ซม. ต่ำกว่าสันตลิ่ง",
+      "min_freeboard_m": 0.0,
+      "max_freeboard_m": 0.5,
+      "min_inclusive": false,
+      "max_inclusive": true,
+      "color": "#ea580c",
+      "is_overflow": false,
+      "is_telemetry_tier": true
+    },
+    {
+      "id": "WATCH",
+      "label_th": "เฝ้าระวัง",
+      "range_th": "มากกว่า +50 ถึง +100 ซม. ต่ำกว่าสันตลิ่ง",
+      "min_freeboard_m": 0.5,
+      "max_freeboard_m": 1.0,
+      "min_inclusive": false,
+      "max_inclusive": true,
+      "color": "#d97706",
+      "is_overflow": false,
+      "is_telemetry_tier": true
+    },
+    {
+      "id": "NORMAL",
+      "label_th": "ระดับน้ำปกติ",
+      "range_th": "มากกว่า +100 ซม. ต่ำกว่าสันตลิ่ง",
+      "min_freeboard_m": 1.0,
+      "max_freeboard_m": null,
+      "min_inclusive": false,
+      "max_inclusive": false,
+      "color": "#16a34a",
+      "is_overflow": false,
+      "is_telemetry_tier": true
+    },
+    {
+      "id": "SUSPECT_DATUM",
+      "label_th": "เซ็นเซอร์ผิดปกติ",
+      "range_th": "ใช้ประเมินระยะพ้นตลิ่งไม่ได้ (usable_for_freeboard=false)",
+      "min_freeboard_m": null,
+      "max_freeboard_m": null,
+      "min_inclusive": false,
+      "max_inclusive": false,
+      "color": "#7c3aed",
+      "is_overflow": false,
+      "is_telemetry_tier": false
+    },
+    {
+      "id": "NO_TELEMETRY",
+      "label_th": "ไม่มีข้อมูลระดับน้ำ",
+      "range_th": "ไม่มีสัญญาณโทรมาตรในชั่วโมงนั้น",
+      "min_freeboard_m": null,
+      "max_freeboard_m": null,
+      "min_inclusive": false,
+      "max_inclusive": false,
+      "color": "#64748b",
+      "is_overflow": false,
+      "is_telemetry_tier": false
+    }
+  ],
+  "min_sample_thresholds": {
+    "min_reports_for_ratio": 20,
+    "min_hours_for_summary": 5
+  },
+  "waterlevel_aggregation_method": "ใช้ค่าระยะพ้นตลิ่งต่ำสุดในแต่ละชั่วโมง: min(min_bank_msl - waterlevel_msl) จากข้อมูลทุก 10 นาทีที่มีค่าในชั่วโมงนั้น (สูงสุด 6 ช่อง/ชม.) ตรงตาม src/curated/builder.py",
+  "rain_daily_note": "ค่าฝนรายวันมาจาก ThaiWater /rain_monthly_graph (ระบุเฉพาะวันที่ YYYY-MM-DD ยังไม่ยืนยันเวลาตัดรอบวัน จึงแสดงเพื่อบริบทเท่านั้นและไม่สรุประยะเวลาหน่วงฝน→น้ำ)",
+  "disclaimer": "ข้อมูลและแบบจำลองนี้จัดทำเพื่อการศึกษาและวิเคราะห์เหตุการณ์ย้อนหลังเท่านั้น ไม่ใช่ประกาศเตือนภัยอย่างเป็นทางการ กรุณาติดตามประกาศจากสำนักการระบายน้ำ กทม. (DDS) และกรมป้องกันและบรรเทาสาธารณภัย (ปภ.)"
+}

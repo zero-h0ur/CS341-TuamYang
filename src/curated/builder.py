@@ -29,6 +29,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.curated.thresholds import classify_risk_tier
+
 BKK = timezone(timedelta(hours=7))
 
 
@@ -468,19 +470,7 @@ class CuratedBuilder:
             freeboard = wl_metrics.get("min_freeboard_m")
             raw_freeboard = wl_metrics.get("raw_freeboard_m")
 
-            if not usable_fb:
-                risk_tier = "SUSPECT_DATUM"
-            elif freeboard is not None:
-                if freeboard <= 0.0:
-                    risk_tier = "CRITICAL_OVERFLOW"
-                elif freeboard <= 0.5:
-                    risk_tier = "HIGH_ALERT"
-                elif freeboard <= 1.0:
-                    risk_tier = "WATCH"
-                else:
-                    risk_tier = "NORMAL"
-            else:
-                risk_tier = "NO_TELEMETRY"
+            risk_tier = classify_risk_tier(freeboard, usable_for_freeboard=bool(usable_fb))
 
             total_rep = item["total_reports"]
             flood_rep = item["flood_reports"]
