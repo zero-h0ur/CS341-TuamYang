@@ -5,7 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.export_web_data import export_web_data
+from datetime import datetime, timedelta, timezone
+from scripts.export_web_data import export_monthly_data, export_web_data
+from scripts.run_anusawari_curated import live_start_ts_bkk, resolve_end_ts_bkk
 from src.curated.thresholds import RISK_TIERS, classify_risk_tier
 
 
@@ -136,6 +138,43 @@ class TestExportWebData(unittest.TestCase):
         self.assertEqual(len(floors["sep24_26"]), 3)
         self.assertEqual(len(floors["sep30_oct03"]), 3)
 
+    def test_monthly_archive_and_end_ts_resolver(self):
+        self.assertIn("monthly_index", self.paths)
+        idx = json.loads(self.paths["monthly_index"].read_text(encoding="utf-8"))
+        month_ids = [m["id"] for m in idx["months"]]
+        self.assertIn("2026-10", month_ids)
+        self.assertIn("2026-11", month_ids)
+        # 29-30 Sep holds the start of the main event, so a short month is still exported
+        sep = next(m for m in idx["months"] if m["id"] == "2026-09")
+        self.assertEqual((sep["total_days"], sep["total_hours"]), (2, 33))
+        self.assertEqual(idx["default_month_id"], month_ids[0])
+
+        oct_doc = json.loads(self.paths["monthly_2026-10"].read_text(encoding="utf-8"))
+        self.assertEqual(oct_doc["total_days"], 31)
+        self.assertEqual(oct_doc["total_hours"], 744)
+        self.assertGreaterEqual(len(oct_doc["highlight_days"]), 5)
+        self.assertIn("traffy_available", oct_doc["daily_summary"][0])
+
+        # Verify monthly_house_impact respects physical guard (overflow_hours == 18 in Oct, 0 in Nov)
+        oct_imp = oct_doc["monthly_house_impact"]
+        self.assertEqual(oct_imp["overflow_hours"], 18)
+        self.assertEqual(oct_imp["peak_canal_hour"]["label_th"], "1 ต.ค. 19:00")
+        by_floor = {p["floor_above_bank_cm"]: p for p in oct_imp["house_profiles"]}
+        self.assertEqual(by_floor[0]["hours_entered"], 18)
+        self.assertEqual(by_floor[0]["max_depth_in_house_cm"], 18)
+        self.assertIn("พรมปูพื้น / ของวางบนพื้น", by_floor[0]["items_reached"])
+        self.assertEqual(by_floor[20]["hours_entered"], 0)
+
+        nov_doc = json.loads(self.paths["monthly_2026-11"].read_text(encoding="utf-8"))
+        self.assertEqual(nov_doc["monthly_house_impact"]["overflow_hours"], 0)
+
+        # Verify --end resolver behavior
+        bkk = timezone(timedelta(hours=7))
+        fake_now = datetime(2026, 12, 1, 9, 0, tzinfo=bkk)
+        self.assertEqual(resolve_end_ts_bkk(None, "auto", True, now_bkk=fake_now), "2026-11-30 23:00")
+        self.assertEqual(resolve_end_ts_bkk("2026-11-29", "auto", True, now_bkk=fake_now), "2026-11-29 23:00")
+        self.assertEqual(resolve_end_ts_bkk("2026-11-29", "snapshot", True, now_bkk=fake_now), "2026-11-27 23:00")
+
     def test_comparison_no_combined_row_and_continuity_audit(self):
         self.assertFalse(self.comparison["has_combined_row"])
         self.assertEqual(len(self.comparison["windows"]), 2)
@@ -173,6 +212,42 @@ class TestExportWebData(unittest.TestCase):
         self.assertEqual(classify_risk_tier(None), "NO_TELEMETRY")
         self.assertEqual(classify_risk_tier(1.5, usable_for_freeboard=False), "SUSPECT_DATUM")
 
+
+
+class TestMonthlyLiveMerge(unittest.TestCase):
+    """Hours built by `run_anusawari_curated.py --live` extend the web archive without touching the snapshot."""
+
+    def test_live_window_starts_after_study_window(self):
+        self.assertEqual(live_start_ts_bkk(), "2026-11-28 00:00")
+
+    def test_live_rows_are_appended_and_snapshot_wins_on_overlap(self):
+        root = Path(__file__).resolve().parent.parent
+        snapshot = root / "data" / "curated" / "anusawari_hourly" / "anusawari_hourly.jsonl"
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            snap_dir = proj / "data" / "curated" / "anusawari_hourly"
+            live_dir = proj / "data" / "curated_live" / "anusawari_hourly"
+            snap_dir.mkdir(parents=True)
+            live_dir.mkdir(parents=True)
+            (snap_dir / "anusawari_hourly.jsonl").write_text(snapshot.read_text(encoding="utf-8"), encoding="utf-8")
+            live = [{"dt": "2026-11-28", "hour": h, "ts_bkk": f"2026-11-28T{h:02d}:00:00+07:00",
+                     "min_freeboard_m": 0.9, "road_sensors_usable": 6, "traffy_available": False,
+                     "total_reports": 0, "flood_reports": 0} for h in range(24)]
+            # an overlapping hour must not replace the snapshot value
+            live.append({"dt": "2026-11-27", "hour": 23, "ts_bkk": "2026-11-27T23:00:00+07:00",
+                         "min_freeboard_m": -9.0, "road_sensors_usable": 6})
+            (live_dir / "anusawari_hourly.jsonl").write_text(
+                "".join(json.dumps(r) + "\n" for r in live), encoding="utf-8")
+
+            paths = export_monthly_data(proj, proj / "out", 2.2, "2026-11-29T09:00:00+07:00")
+            idx = json.loads(paths["monthly_index"].read_text(encoding="utf-8"))
+            nov = json.loads(paths["monthly_2026-11"].read_text(encoding="utf-8"))
+
+        self.assertEqual(idx["latest_hour_bkk"], "2026-11-28T23:00:00+07:00")
+        self.assertEqual(nov["total_hours"], 648 + 24)
+        last_snapshot_hour = next(h for h in nov["timeline"] if h["dt"] == "2026-11-27" and h["hour"] == 23)
+        self.assertNotEqual(last_snapshot_hour["min_freeboard_m"], -9.0)
+        self.assertFalse(next(d for d in nov["daily_summary"] if d["dt"] == "2026-11-28")["traffy_available"])
 
 if __name__ == "__main__":
     unittest.main()

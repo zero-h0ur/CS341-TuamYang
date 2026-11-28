@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowRight, MapPin } from "lucide-react";
+import { ArrowRight, CalendarDays, MapPin } from "lucide-react";
 
 function valOrDash(v) {
   return v === null || v === undefined || v === "" ? "—" : v;
@@ -106,6 +106,24 @@ export function HomePage({ bundle }) {
             </a>
           </article>
         )}
+      </section>
+
+      {/* Monthly Archive Callout Banner */}
+      <section className="monthly-cta-card" aria-label="ดูข้อมูลย้อนหลังรายเดือน">
+        <div>
+          <div className="card-kicker">
+            <CalendarDays size={15} aria-hidden="true" style={{ verticalAlign: "-2px", marginRight: "6px" }} />
+            ข้อมูลย้อนหลังต่อเนื่องรายเดือน · อัปเดตเพิ่มได้เรื่อยๆ
+          </div>
+          <h2>อยากดูวันอื่นๆ นอกเหนือจาก 2 ช่วงนี้ไหม?</h2>
+          <p className="subtle">
+            เปิดดูปฏิทินสรุปรายวันของแขวงอนุสาวรีย์ เขตบางเขน แล้วคลิกเจาะดูระดับน้ำคลอง จุดตรวจวัดบนถนน และฉากบ้านตัวอย่างรายชั่วโมงได้ทุกวัน
+          </p>
+        </div>
+        <a className="button button-primary" href="#/monthly">
+          ดูข้อมูลย้อนหลังรายเดือน
+          <ArrowRight size={17} aria-hidden="true" />
+        </a>
       </section>
 
       {/* Exact 3-Line Summary from Exported Data */}

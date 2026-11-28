@@ -50,6 +50,28 @@ THAI_MONTHS_SHORT = {
     12: "ธ.ค.",
 }
 
+THAI_MONTHS_FULL = {
+    1: "มกราคม",
+    2: "กุมภาพันธ์",
+    3: "มีนาคม",
+    4: "เมษายน",
+    5: "พฤษภาคม",
+    6: "มิถุนายน",
+    7: "กรกฎาคม",
+    8: "สิงหาคม",
+    9: "กันยายน",
+    10: "ตุลาคม",
+    11: "พฤศจิกายน",
+    12: "ธันวาคม",
+}
+
+
+def format_thai_month_year(month_id: str, full: bool = False) -> str:
+    year_ad, month_num = (int(p) for p in month_id.split("-"))
+    year_be = year_ad + 543
+    m_name = THAI_MONTHS_FULL[month_num] if full else THAI_MONTHS_SHORT[month_num]
+    return f"{m_name} {year_be}"
+
 
 def format_thai_day_month(dt_str: str) -> str:
     d = date.fromisoformat(dt_str)
@@ -1308,7 +1330,279 @@ def export_web_data(
     for key, path in outputs.items():
         path.write_text(json.dumps(payloads[key], ensure_ascii=False, indent=2), encoding="utf-8")
 
+    monthly_written = export_monthly_data(
+        project_root=project_root,
+        out_dir=out_dir,
+        min_bank_msl=min_bank_msl,
+        exported_at_bkk=exported_at_bkk,
+    )
+    outputs.update(monthly_written)
+
     return outputs
+
+
+HYPOTHETICAL_ASSET_THRESHOLDS = (
+    ("พรมปูพื้น / ของวางบนพื้น", 5, 10),
+    ("ประตูไม้หน้าบ้าน / วงกบ", 10, 20),
+    ("โต๊ะกลาง / ชั้นวางทีวี", 15, 30),
+    ("โซฟาห้องนั่งเล่น", 20, 40),
+    ("เต้ารับไฟฟ้าชั้น 1 (ตำแหน่งล่าง 30 ซม.)", 25, 30),
+    ("เครื่องใช้ไฟฟ้าชั้นล่าง (ตู้เย็น / ทีวี)", 30, 50),
+)
+
+
+def compute_monthly_house_impact(
+    timeline: List[Dict[str, Any]],
+    floor_heights_cm: Tuple[int, ...] = (-10, 0, 10, 20),
+) -> Dict[str, Any]:
+    """Compute monthly hypothetical canal-side house impact using the exact same physical guard
+    as web/src/domain/damageModel.js (canal must overtop bank: min_freeboard_cm <= 0).
+    """
+    valid = [h for h in timeline if h.get("min_freeboard_cm") is not None]
+    overflow_rows = [h for h in valid if float(h["min_freeboard_cm"]) <= 0.0]
+    road_10_hours = sum(1 for h in timeline if int(h.get("road_sensors_wet_10cm_count") or 0) >= 1)
+
+    peak_canal = min(valid, key=lambda h: float(h["min_freeboard_cm"])) if valid else None
+    peak_info = (
+        {
+            "dt": peak_canal["dt"],
+            "hour": peak_canal["hour"],
+            "label_th": peak_canal["label_th"],
+            "min_freeboard_cm": peak_canal["min_freeboard_cm"],
+            "relative_bank_cm": round(-float(peak_canal["min_freeboard_cm"])),
+        }
+        if peak_canal
+        else None
+    )
+
+    profiles: List[Dict[str, Any]] = []
+    for floor_cm in floor_heights_cm:
+        entered = [
+            h for h in overflow_rows
+            if (-float(h["min_freeboard_cm"]) - floor_cm) > 0.0
+        ]
+        max_depth = (
+            round(max((-float(h["min_freeboard_cm"]) - floor_cm) for h in entered))
+            if entered
+            else 0
+        )
+        reached = [name for name, _, dmg in HYPOTHETICAL_ASSET_THRESHOLDS if max_depth >= dmg]
+        at_risk = [name for name, risk, dmg in HYPOTHETICAL_ASSET_THRESHOLDS if risk <= max_depth < dmg]
+        if floor_cm < 0:
+            label_th = f"บ้านพื้นต่ำกว่าขอบตลิ่ง ({floor_cm} ซม.)"
+        elif floor_cm == 0:
+            label_th = "บ้านพื้นเสมอขอบตลิ่ง (+0 ซม.)"
+        else:
+            label_th = f"บ้านยกพื้นสูงกว่าขอบตลิ่ง (+{floor_cm} ซม.)"
+        profiles.append({
+            "floor_above_bank_cm": floor_cm,
+            "label_th": label_th,
+            "hours_entered": len(entered),
+            "first_label_th": entered[0]["label_th"] if entered else None,
+            "last_label_th": entered[-1]["label_th"] if entered else None,
+            "max_depth_in_house_cm": max_depth,
+            "items_reached": reached,
+            "items_at_risk": at_risk,
+        })
+
+    return {
+        "overflow_hours": len(overflow_rows),
+        "road_10cm_hours": road_10_hours,
+        "peak_canal_hour": peak_info,
+        "house_profiles": profiles,
+    }
+
+
+def export_monthly_data(
+    project_root: Path,
+    out_dir: Path,
+    min_bank_msl: float,
+    exported_at_bkk: str,
+) -> Dict[str, Path]:
+    """Export dynamic monthly archive (monthly/index.json + monthly/YYYY-MM.json).
+
+    Rows come from the fixed study snapshot (data/curated/anusawari_hourly/) plus, when present,
+    hours built after the study window by `run_anusawari_curated.py --live`
+    (data/curated_live/anusawari_hourly/). Snapshot rows win on overlap so the
+    report window never changes.
+    """
+    snapshot_path = project_root / "data" / "curated" / "anusawari_hourly" / "anusawari_hourly.jsonl"
+    live_path = project_root / "data" / "curated_live" / "anusawari_hourly" / "anusawari_hourly.jsonl"
+    if not snapshot_path.exists():
+        return {}
+
+    rows_by_hour: Dict[Tuple[str, int], Dict[str, Any]] = {}
+    for path in (live_path, snapshot_path):
+        if not path.exists():
+            continue
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                r = json.loads(line)
+                rows_by_hour[(r["dt"], int(r["hour"]))] = r
+
+    by_month: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    all_rows: List[Dict[str, Any]] = [rows_by_hour[k] for k in sorted(rows_by_hour)]
+    for r in all_rows:
+        by_month[r["dt"][:7]].append(r)
+
+    if not all_rows:
+        return {}
+
+    monthly_dir = out_dir / "monthly"
+    monthly_dir.mkdir(parents=True, exist_ok=True)
+    written: Dict[str, Path] = {}
+    months_index: List[Dict[str, Any]] = []
+
+    for month_id in sorted(by_month.keys(), reverse=True):
+        m_rows = sorted(by_month[month_id], key=lambda x: (x["dt"], int(x["hour"])))
+        distinct_days = sorted({r["dt"] for r in m_rows})
+
+        timeline: List[Dict[str, Any]] = []
+        daily_map: Dict[str, Dict[str, Any]] = {}
+
+        for r in m_rows:
+            d_str = r["dt"]
+            hr = int(r["hour"])
+            min_fb = round(float(r["min_freeboard_m"]), 3) if r.get("min_freeboard_m") is not None else None
+            min_fb_cm = round(min_fb * 100.0, 1) if min_fb is not None else None
+            data_status = "NORMAL" if min_fb is not None else "NO_DATA"
+            tier = classify_risk_tier(min_fb, usable_for_freeboard=True)
+            road_censored = bool(r.get("road_depth_censored"))
+            max_road_cm = r.get("max_road_depth_cm")
+            if road_censored:
+                max_road_disp = "≥ 20 ซม."
+            elif max_road_cm is not None:
+                max_road_disp = f"{round(float(max_road_cm))} ซม."
+            else:
+                max_road_disp = None
+            wet_codes = [
+                c.strip()
+                for c in (r.get("wet_sensor_codes") or "").split(",")
+                if c.strip() and c.strip() != "TN.BKA.01"
+            ]
+            traffy_avail = bool(r["traffy_available"]) if "traffy_available" in r else True
+            tot_rep = int(r.get("total_reports") or 0)
+            fl_rep = int(r.get("flood_reports") or 0)
+
+            timeline.append({
+                "index": len(timeline),
+                "dt": d_str,
+                "hour": hr,
+                "label_th": format_thai_hour_label(d_str, hr),
+                "min_bank_msl": min_bank_msl,
+                "min_freeboard_m": min_fb,
+                "min_freeboard_cm": min_fb_cm,
+                "risk_tier": tier,
+                "data_status": data_status,
+                "r1h_mm": r.get("r1h_mm"),
+                "r3h_mm": r.get("r3h_mm"),
+                "road_sensors_usable": int(r.get("road_sensors_usable") or 0),
+                "road_sensors_wet_count": int(r.get("road_sensors_wet_count") or 0),
+                "road_sensors_wet_10cm_count": int(r.get("road_sensors_wet_10cm_count") or 0),
+                "max_road_depth_cm": max_road_cm,
+                "max_road_depth_display": max_road_disp,
+                "road_depth_censored": road_censored,
+                "wet_sensor_codes": wet_codes,
+                "traffy_available": traffy_avail,
+                "total_reports": tot_rep,
+                "flood_reports": fl_rep,
+                "uncertain_reports": int(r.get("uncertain_reports") or 0),
+            })
+
+            da = daily_map.setdefault(d_str, {
+                "dt": d_str,
+                "label_th": format_thai_day_month(d_str),
+                "hours_total": 0,
+                "hours_overflow": 0,
+                "hours_road_10cm": 0,
+                "min_freeboard_cm": None,
+                "max_road_depth_cm": 0.0,
+                "road_depth_censored": False,
+                "rainfall_sum_r1h_mm": 0.0,
+                "traffy_available": False,
+                "total_reports": 0,
+                "flood_reports": 0,
+            })
+            da["hours_total"] += 1
+            if min_fb is not None and min_fb <= 0.0:
+                da["hours_overflow"] += 1
+            if int(r.get("road_sensors_wet_10cm_count") or 0) >= 1:
+                da["hours_road_10cm"] += 1
+            if min_fb_cm is not None and (da["min_freeboard_cm"] is None or min_fb_cm < da["min_freeboard_cm"]):
+                da["min_freeboard_cm"] = min_fb_cm
+            if max_road_cm is not None and float(max_road_cm) > da["max_road_depth_cm"]:
+                da["max_road_depth_cm"] = float(max_road_cm)
+            if road_censored:
+                da["road_depth_censored"] = True
+            if r.get("r1h_mm") is not None:
+                da["rainfall_sum_r1h_mm"] = round(da["rainfall_sum_r1h_mm"] + float(r["r1h_mm"]), 1)
+            if traffy_avail:
+                da["traffy_available"] = True
+            da["total_reports"] += tot_rep
+            da["flood_reports"] += fl_rep
+
+        daily_summary = [daily_map[d] for d in distinct_days]
+        highlight_days = [d for d in daily_summary if d["hours_overflow"] > 0 or d["hours_road_10cm"] > 0]
+        n_hrs = len(timeline)
+        completeness = {
+            "canal_pct": round(sum(1 for h in timeline if h["min_freeboard_cm"] is not None) / n_hrs * 100.0, 1) if n_hrs else 0.0,
+            "road_pct": round(sum(1 for h in timeline if h["road_sensors_usable"] > 0) / n_hrs * 100.0, 1) if n_hrs else 0.0,
+            "rain_pct": round(sum(1 for h in timeline if h["r1h_mm"] is not None) / n_hrs * 100.0, 1) if n_hrs else 0.0,
+            "traffy_days_available": sum(1 for d in daily_summary if d["traffy_available"]),
+        }
+        summary = {
+            "overflow_hours": sum(d["hours_overflow"] for d in daily_summary),
+            "road_10cm_hours": sum(d["hours_road_10cm"] for d in daily_summary),
+            "highlight_days_count": len(highlight_days),
+        }
+
+        month_doc = {
+            "month_id": month_id,
+            "label_th": format_thai_month_year(month_id, full=False),
+            "full_label_th": format_thai_month_year(month_id, full=True),
+            "start_dt": distinct_days[0],
+            "end_dt": distinct_days[-1],
+            "total_days": len(distinct_days),
+            "total_hours": n_hrs,
+            "has_road_sensors": True,
+            "has_hourly_rain": True,
+            "completeness": completeness,
+            "summary": summary,
+            "monthly_house_impact": compute_monthly_house_impact(timeline),
+            "highlight_days": highlight_days,
+            "daily_summary": daily_summary,
+            "timeline": timeline,
+        }
+        m_path = monthly_dir / f"{month_id}.json"
+        m_path.write_text(json.dumps(month_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        written[f"monthly_{month_id}"] = m_path
+
+        months_index.append({
+            "id": month_id,
+            "label_th": month_doc["label_th"],
+            "full_label_th": month_doc["full_label_th"],
+            "start_dt": month_doc["start_dt"],
+            "end_dt": month_doc["end_dt"],
+            "total_days": month_doc["total_days"],
+            "total_hours": n_hrs,
+            "completeness": completeness,
+            "summary": summary,
+        })
+
+    latest_row = max(all_rows, key=lambda x: (x["dt"], int(x["hour"])))
+    index_doc = {
+        "schema_version": "1.0",
+        "updated_at_bkk": exported_at_bkk,
+        "latest_hour_bkk": latest_row.get("ts_bkk"),
+        "latest_label_th": f"{format_thai_day_month(latest_row['dt'])} {int(latest_row['dt'][:4]) + 543} {int(latest_row['hour']):02d}:00",
+        "default_month_id": months_index[0]["id"] if months_index else None,
+        "months": months_index,
+    }
+    idx_path = monthly_dir / "index.json"
+    idx_path.write_text(json.dumps(index_doc, ensure_ascii=False, indent=2), encoding="utf-8")
+    written["monthly_index"] = idx_path
+    return written
+
 
 
 if __name__ == "__main__":

@@ -3,10 +3,12 @@ import { Waves } from "lucide-react";
 import { loadStaticBundle } from "./services/dataLoader.js";
 import { HomePage } from "./StoryPages.jsx";
 import ExplorePage from "./ExplorePage.jsx";
+import MonthlyPage from "./MonthlyPage.jsx";
 
 const pages = [
   { id: "home", label: "ภาพรวม", href: "#/" },
   { id: "explore", label: "สำรวจเหตุการณ์", href: "#/explore" },
+  { id: "monthly", label: "ติดตามรายเดือน", href: "#/monthly" },
 ];
 
 function readRoute() {
@@ -101,6 +103,8 @@ export default function App() {
           <p className="page-state" role="status">กำลังโหลดข้อมูลเหตุการณ์…</p>
         ) : page === "home" ? (
           <HomePage bundle={bundle} />
+        ) : page === "monthly" ? (
+          <MonthlyPage bundle={bundle} />
         ) : (
           <ExplorePage
             key={`${route.windowId}-${route.hour}-${route.mode}`}

@@ -576,21 +576,26 @@ class AnusawariCuratedBuilder:
         Also tracks address-text match counts for comparison in Q2.
         """
         dedup_reports: Dict[str, Dict[str, Any]] = {}
+        available_dates: set[str] = set()
         traffy_trusted_dir = self.trusted_dir / "traffy"
         traffy_inc_dir = self.incoming_dir / "traffy"
 
         for d in dates:
-            t_file = traffy_trusted_dir / f"dt={d}" / f"traffy_{d}.jsonl"
+            t_dir = traffy_trusted_dir / f"dt={d}"
+            t_files = sorted(t_dir.glob("*.jsonl")) if t_dir.exists() else []
             i_file = traffy_inc_dir / f"dt={d}" / f"traffy_{d}.json"
-            if t_file.exists():
-                for line in t_file.read_text(encoding="utf-8").split("\n"):
-                    if not line.strip():
-                        continue
-                    r = json.loads(line)
-                    tid = r.get("ticket_id")
-                    if tid:
-                        dedup_reports[tid] = r
+            if t_files:
+                available_dates.add(d)
+                for t_file in t_files:
+                    for line in t_file.read_text(encoding="utf-8").split("\n"):
+                        if not line.strip():
+                            continue
+                        r = json.loads(line)
+                        tid = r.get("ticket_id")
+                        if tid:
+                            dedup_reports[tid] = r
             elif i_file.exists():
+                available_dates.add(d)
                 doc = json.loads(i_file.read_text(encoding="utf-8"))
                 for r in doc.get("data", []):
                     tid = r.get("ticket_id")
@@ -613,6 +618,7 @@ class AnusawariCuratedBuilder:
             "address_total_reports": 0,
             "address_flood_reports": 0,
             "pip_flood_missing_address_khwaeng": 0,
+            "traffy_available_dates": sorted(available_dates),
         }
 
         start_epoch = int(start_dt.timestamp())
@@ -699,6 +705,8 @@ class AnusawariCuratedBuilder:
             dates, hours_grid[0], hours_grid[-1]
         )
 
+        traffy_available_dates = set(spatial_comparison.get("traffy_available_dates", []))
+
         # 1. Build anusawari_hourly (1 row = 1 hour, dense grid including hours with no events)
         anusawari_hourly: List[Dict[str, Any]] = []
         for dt_obj in hours_grid:
@@ -752,6 +760,7 @@ class AnusawariCuratedBuilder:
                 "road_depth_censored": rd.get("road_depth_censored", False),
                 "wet_sensor_codes": rd.get("wet_sensor_codes", ""),
                 # Traffy Fondue counts in Khwaeng Anusawari (no text or PII)
+                "traffy_available": d_str in traffy_available_dates,
                 "total_reports": tf.get("total_reports", 0),
                 "flood_reports": tf.get("flood_reports", 0),
                 "non_flood_reports": tf.get("non_flood_reports", 0),
