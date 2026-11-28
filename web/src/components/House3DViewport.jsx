@@ -47,17 +47,22 @@ export default function House3DViewport({
       </div>
       {!webglError && (
         <figcaption>
-          <div className="toolbar" aria-label="ปรับมุมมองบ้าน">
-            <button className="button button-outline" type="button" aria-pressed={cutaway}
-              onClick={() => setCutaway((value) => !value)}>เปิดผนังดูภายใน</button>
-            {cameraAngles.map(([id, label]) => (
-              <button key={id} className="button button-plain" type="button"
-                onClick={() => managerRef.current?.setCameraPreset(id)}>{label}</button>
-            ))}
-            <button type="button" className="button button-outline touch-rotation" aria-pressed={touchRotation}
-              onClick={() => setTouchRotation((value) => !value)}>ลากเพื่อหมุนภาพ</button>
-          </div>
-          <p className="subtle model-mouse-instruction">ลากภาพเพื่อหมุนมุมมอง หรือเลือกมุมที่ต้องการจากปุ่มด้านบน</p>
+          <details className="disclosure" onToggle={(event) => {
+            if (!event.currentTarget.open) setTouchRotation(false);
+          }}>
+            <summary>ปรับมุมมองบ้าน</summary>
+            <div className="toolbar">
+              <button className="button button-outline" type="button" aria-pressed={cutaway}
+                onClick={() => setCutaway((value) => !value)}>เปิดผนังดูภายใน</button>
+              {cameraAngles.map(([id, label]) => (
+                <button key={id} className="button button-plain" type="button"
+                  onClick={() => managerRef.current?.setCameraPreset(id)}>{label}</button>
+              ))}
+              <button type="button" className="button button-outline touch-rotation" aria-pressed={touchRotation}
+                onClick={() => setTouchRotation((value) => !value)}>ลากเพื่อหมุนภาพ</button>
+            </div>
+            <p className="subtle model-mouse-instruction">ลากภาพเพื่อหมุน หรือเลือกมุมกล้องจากปุ่มด้านบน</p>
+          </details>
         </figcaption>
       )}
     </figure>

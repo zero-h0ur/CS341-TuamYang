@@ -90,7 +90,7 @@ export default function App() {
           <Suspense fallback={<p className="page-state" role="status">กำลังโหลดบ้านตัวอย่าง…</p>}>
             {page === "home" && <HomePage bundle={bundle} />}
             {page === "replay" && <ReplayPage key={route.hour} bundle={bundle} initialHour={route.hour} />}
-            {page === "analysis" && <EvidencePanel bundle={bundle} />}
+            {page === "analysis" && <EvidencePanel bundle={bundle} sourceHour={route.hour} />}
             {page === "simulate" && <SimulationPage key={route.hour} bundle={bundle} sourceHour={route.hour} />}
           </Suspense>
         )}

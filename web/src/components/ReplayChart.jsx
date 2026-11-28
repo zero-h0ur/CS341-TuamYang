@@ -7,7 +7,7 @@ function dayBreaks(timeline) {
     : []);
 }
 
-export function CanalPlot({ timeline, station, selectedIndex }) {
+export function CanalPlot({ timeline, station, selectedIndex, showMissing = false }) {
   const levels = timeline.map((hour) =>
     hasUsableCanalReading(hour, station)
       ? -hour.min_freeboard_cm
@@ -31,8 +31,15 @@ export function CanalPlot({ timeline, station, selectedIndex }) {
   if (segment.length) points.push(segment.join(" "));
   const days = dayBreaks(timeline);
   const selectedLevel = levels[selectedIndex];
+  const missingBands = showMissing ? levels.flatMap((level, index) => {
+    if (level !== null) return [];
+    const left = x(Math.max(0, index - 0.5));
+    const right = x(Math.min(levels.length - 1, index + 0.5));
+    return [{ index, left, width: right - left }];
+  }) : [];
 
   return (
+    <>
     <div className="chart" role="img" aria-label={"ระดับน้ำคลองเทียบกับขอบตลิ่งตลอด " + timeline.length + " ชั่วโมง"}>
       <div className="chart-axis" aria-hidden="true">
         {ticks.map((value) => (
@@ -42,6 +49,10 @@ export function CanalPlot({ timeline, station, selectedIndex }) {
       <div className="chart-plot" aria-hidden="true">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none">
           <rect x="0" y="0" width="100" height={y(0)} className="above-bank" />
+          {missingBands.map(({ index, left, width }) => (
+            <rect key={index} x={left} y="0" width={width} height="100"
+              vectorEffect="non-scaling-stroke" className="missing-band" />
+          ))}
           {ticks.map((value) => (
             <line key={value} x1="0" y1={y(value)} x2="100" y2={y(value)}
               vectorEffect="non-scaling-stroke" className={value === 0 ? "bank-line" : "grid-line"} />
@@ -67,6 +78,8 @@ export function CanalPlot({ timeline, station, selectedIndex }) {
         </div>
       </div>
     </div>
+    {missingBands.length > 0 && <p className="chart-gap-note">ช่วงเส้นขาดคือชั่วโมงที่ไม่มีค่าระดับน้ำให้ใช้</p>}
+    </>
   );
 }
 

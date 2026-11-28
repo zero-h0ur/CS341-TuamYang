@@ -28,17 +28,6 @@ export default function SimulationPage({ bundle, sourceHour }) {
         <h1>ทดลองบ้าน 3D</h1>
         <p>ลองปรับระดับน้ำคลองและความสูงพื้นบ้าน เพื่อดูว่าน้ำจะถึงพื้นชั้น 1 ของบ้านตัวอย่างหรือไม่</p>
       </header>
-      <div className="model-context">
-        {usesMeasuredWater ? (
-          <p><strong>ระดับน้ำจากสถานี</strong> {bundle.station.station_name_th} · {measuredHour.label_th} น.</p>
-        ) : (
-          <p><strong>ระดับน้ำสมมติ</strong>{" "}
-            {editedWater ? "ตามค่าที่ปรับในหน้านี้" : requestedHour && !measuredHour
-              ? "ชั่วโมงที่เลือกไม่มีค่าระดับน้ำที่ใช้ได้ จึงเปิดด้วยสถานการณ์ตัวอย่าง"
-              : "จากสถานการณ์ตัวอย่าง"}</p>
-        )}
-        <p className="subtle">ระดับน้ำในบ้านเป็นผลจำลองจากพื้นบ้านตัวอย่าง</p>
-      </div>
       <div className="simulation-layout">
         <House3DViewport
           freeboardCm={freeboardCm}
@@ -49,6 +38,14 @@ export default function SimulationPage({ bundle, sourceHour }) {
           activeFixture={fixture}
         />
         <SimulationControls
+          waterSource={usesMeasuredWater ? (
+            <p><strong>ระดับน้ำจากสถานี</strong> {bundle.station.station_name_th} <time dateTime={measuredHour.timestamp_bkk}>{measuredHour.label_th} น.</time></p>
+          ) : (
+            <p><strong>ระดับน้ำสมมติ</strong>{" "}
+              {editedWater ? "ตามค่าที่ปรับ" : requestedHour && !measuredHour
+                ? "ใช้ค่าตัวอย่าง เพราะชั่วโมงที่เลือกไม่มีค่าที่ใช้ได้"
+                : "จากสถานการณ์ตัวอย่าง"}</p>
+          )}
           freeboardCm={freeboardCm}
           onChangeFreeboard={(value) => { setFreeboardCm(value); setEditedWater(true); setFixture(null); }}
           floorAboveBankCm={floorAboveBankCm}

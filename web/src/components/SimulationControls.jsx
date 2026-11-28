@@ -10,7 +10,7 @@ const assetLabels = {
 
 export default function SimulationControls({
   freeboardCm, onChangeFreeboard, floorAboveBankCm, onChangeFloorAboveBank,
-  rainVisualMmHr, onChangeRainVisual, onReset, houseEval,
+  rainVisualMmHr, onChangeRainVisual, onReset, houseEval, waterSource,
 }) {
   const waterLabel = describeCanalLevel(freeboardCm);
   const floorLabel = floorAboveBankCm === 0 ? "เท่าขอบตลิ่ง"
@@ -20,19 +20,23 @@ export default function SimulationControls({
     <aside className="model-controls" aria-labelledby="model-controls-title">
       <div className="model-result">
         <h2 id="model-controls-title">ระดับน้ำในบ้านตัวอย่าง</h2>
-        <p>{houseEval.active ? <><strong>{houseEval.waterDepthInHouseCm.toFixed(1)}</strong> ซม.</> : "ประเมินไม่ได้"}</p>
-        {houseEval.active && <span>{houseEval.waterDepthInHouseCm === 0 ? "น้ำยังไม่ถึงพื้นชั้น 1" : "วัดจากพื้นชั้น 1 ขึ้นมา"}</span>}
+        <p className="model-depth" role="status" aria-atomic="true">
+          <span className="sr-only">ระดับน้ำในบ้านตัวอย่าง </span>
+          {houseEval.active ? <><strong>{houseEval.waterDepthInHouseCm.toFixed(1)}</strong> ซม.</> : "ประเมินไม่ได้"}
+        </p>
+        {houseEval.active && <p className="subtle">{houseEval.waterDepthInHouseCm === 0 ? "น้ำยังไม่ถึงพื้นชั้น 1 ตามแบบจำลอง" : "วัดจากพื้นชั้น 1 ขึ้นมาในแบบจำลอง"}</p>}
       </div>
+      <div className="model-context">{waterSource}</div>
       <div className="model-slider">
         <label htmlFor="canal-level">ระดับน้ำคลอง</label>
-        <output htmlFor="canal-level">{waterLabel}</output>
+        <span className="slider-value">{waterLabel}</span>
         <input id="canal-level" type="range" min="-150" max="100" step="0.1" value={-freeboardCm}
           aria-valuetext={waterLabel} onChange={(event) => onChangeFreeboard(-Number(event.target.value))} />
         <div className="range-ends" aria-hidden="true"><span>ต่ำกว่าตลิ่ง</span><span>สูงกว่าตลิ่ง</span></div>
       </div>
       <div className="model-slider">
         <label htmlFor="floor-level">ความสูงพื้นบ้าน</label>
-        <output htmlFor="floor-level">{floorLabel}</output>
+        <span className="slider-value">{floorLabel}</span>
         <input id="floor-level" type="range" min="-20" max="100" step="5" value={floorAboveBankCm}
           aria-valuetext={floorLabel} onChange={(event) => onChangeFloorAboveBank(Number(event.target.value))} />
         <div className="range-ends" aria-hidden="true"><span>พื้นต่ำ</span><span>พื้นสูง</span></div>
@@ -53,7 +57,7 @@ export default function SimulationControls({
         <summary>ตั้งค่าฝนในภาพและดูวิธีคำนวณ</summary>
         <div className="model-slider">
           <label htmlFor="scene-rain">ฝนในภาพ</label>
-          <output htmlFor="scene-rain">{rainVisualMmHr} มม./ชม.</output>
+          <span className="slider-value">{rainVisualMmHr} มม./ชม.</span>
           <input id="scene-rain" type="range" min="0" max="150" step="5" value={rainVisualMmHr}
             aria-valuetext={rainVisualMmHr + " มม. ต่อชั่วโมง"} onChange={(event) => onChangeRainVisual(Number(event.target.value))} />
         </div>

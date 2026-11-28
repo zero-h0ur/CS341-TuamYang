@@ -11,22 +11,21 @@ function ReportShare({ title, result }) {
         <strong>{result.flood_reports}</strong>
         <span>จาก {result.total_reports} รายงาน</span>
       </p>
-      <div className="ratio-track" aria-hidden="true">
-        <div style={{ width: (result.flood_ratio_pct ?? 0) + "%" }} />
-      </div>
-      <p className="subtle">
-        {result.has_enough_n ? result.flood_ratio_pct.toFixed(2) + "% · " : "ตัวอย่างต่ำกว่าเกณฑ์ · "}
-        {result.hours_total} ชั่วโมง
-      </p>
+      {result.has_enough_n ? (
+        <p className="share-detail">{result.flood_ratio_pct.toFixed(2)}% จากช่วง {result.hours_total} ชั่วโมง</p>
+      ) : (
+        <p className="share-detail share-limited">รายงานต่ำกว่าเกณฑ์เปรียบเทียบ <span>ในช่วง {result.hours_total} ชั่วโมง</span></p>
+      )}
     </div>
   );
 }
 
-export default function EvidencePanel({ bundle }) {
+export default function EvidencePanel({ bundle, sourceHour }) {
   const { meta, station, replay, khwaengMap } = bundle;
   const comparison = replay.overflow_vs_non_overflow;
   const completeness = station.event_completeness;
   const baseline = station.baseline_percentiles;
+  const replayHref = replay.timeline[sourceHour] ? "#/replay?hour=" + sourceHour : "#/replay";
   const dateLabel = (date) => replay.timeline.find((hour) => hour.dt === date)?.label_th.split(" 00:00")[0] ?? date;
 
   return (
@@ -37,8 +36,8 @@ export default function EvidencePanel({ bundle }) {
         <p className="page-date"><CalendarDays size={17} aria-hidden="true" /> {eventDates} · แขวง{meta.scope.khwaeng}</p>
       </header>
       <section className="analysis-result" aria-labelledby="report-comparison">
-        <h2 id="report-comparison">สัดส่วนรายงานน้ำท่วมสูงกว่าในช่วงที่น้ำถึงขอบตลิ่ง</h2>
-        <p>นับรายงานที่เข้าข่ายน้ำท่วมเทียบกับรายงาน Traffy ทุกประเภทในช่วงเดียวกัน</p>
+        <h2 id="report-comparison">มีรายงานน้ำท่วมในช่วงไหน</h2>
+        <p>ตัวเลขแสดงจำนวนเรื่องที่เข้าข่ายน้ำท่วม เทียบกับรายงาน Traffy ทั้งหมดในแต่ละกลุ่ม</p>
         <div className="share-grid">
           <ReportShare title="น้ำถึงขอบตลิ่งหรือสูงกว่า" result={comparison.overflow} />
           <ReportShare title="น้ำต่ำกว่าขอบตลิ่ง" result={comparison.non_overflow} />
@@ -111,7 +110,7 @@ export default function EvidencePanel({ bundle }) {
         </details>
       </section>
       <div className="page-next">
-        <a className="text-link" href="#/replay"><ArrowLeft size={17} aria-hidden="true" /> กลับไปดูเหตุการณ์ย้อนหลัง</a>
+        <a className="text-link" href={replayHref}><ArrowLeft size={17} aria-hidden="true" /> กลับไปดูเหตุการณ์ย้อนหลัง</a>
       </div>
     </div>
   );
