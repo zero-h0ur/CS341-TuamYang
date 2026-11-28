@@ -1,0 +1,382 @@
+{
+  "question": "Q1: เมื่อฝนตกในแขวงอนุสาวรีย์ ปริมาณฝน (r1h/r3h) และระยะพ้นตลิ่งคลองบางบัว (BKK021 freeboard) ระดับใดที่ทำให้เกิดน้ำขังบนถนนตั้งแต่ 10 ซม. ขึ้นไป และเมื่อเกิดน้ำขังแล้วกินเวลานานกี่ชั่วโมง?",
+  "study_window": "2026-09-29 15:00 to 2026-11-28 23:00 (1,449 hours)",
+  "rain_hours_comparison_by_road_depth": {
+    "rain_but_road_dry_0cm": {
+      "hours_count": 487,
+      "r1h_mm": {
+        "count": 487,
+        "min": 0.0,
+        "p25": 0.0,
+        "median": 0.2,
+        "p75": 0.2,
+        "max": 1.0
+      },
+      "r3h_mm": {
+        "count": 470,
+        "min": 0.2,
+        "p25": 0.2,
+        "median": 0.2,
+        "p75": 0.4,
+        "max": 2.2
+      },
+      "canal_freeboard_m": {
+        "count": 483,
+        "min": 0.03,
+        "p25": 0.47,
+        "median": 0.71,
+        "p75": 0.81,
+        "max": 1.2
+      },
+      "canal_overflow_hours": 0
+    },
+    "rain_and_road_slight_1_to_9cm": {
+      "hours_count": 12,
+      "r1h_mm": {
+        "count": 12,
+        "min": 0.0,
+        "p25": 0.0,
+        "median": 0.2,
+        "p75": 0.4,
+        "max": 0.6
+      },
+      "r3h_mm": {
+        "count": 12,
+        "min": 0.2,
+        "p25": 0.2,
+        "median": 0.5,
+        "p75": 0.85,
+        "max": 1.0
+      },
+      "canal_freeboard_m": {
+        "count": 12,
+        "min": 0.02,
+        "p25": 0.07,
+        "median": 0.39,
+        "p75": 0.89,
+        "max": 1.01
+      },
+      "canal_overflow_hours": 0
+    },
+    "rain_and_road_flooded_10_to_19cm": {
+      "hours_count": 30,
+      "r1h_mm": {
+        "count": 30,
+        "min": 0.0,
+        "p25": 0.2,
+        "median": 0.2,
+        "p75": 0.6,
+        "max": 2.0
+      },
+      "r3h_mm": {
+        "count": 30,
+        "min": 0.2,
+        "p25": 0.6,
+        "median": 0.8,
+        "p75": 2.0,
+        "max": 8.6
+      },
+      "canal_freeboard_m": {
+        "count": 30,
+        "min": -0.03,
+        "p25": 0.05,
+        "median": 0.1,
+        "p75": 0.17,
+        "max": 0.97
+      },
+      "canal_overflow_hours": 2
+    },
+    "rain_and_road_at_ceiling_ge_20cm": {
+      "hours_count": 38,
+      "r1h_mm": {
+        "count": 38,
+        "min": 0.0,
+        "p25": 0.2,
+        "median": 0.4,
+        "p75": 1.35,
+        "max": 5.8
+      },
+      "r3h_mm": {
+        "count": 34,
+        "min": 0.4,
+        "p25": 0.6,
+        "median": 1.2,
+        "p75": 4.85,
+        "max": 13.8
+      },
+      "canal_freeboard_m": {
+        "count": 38,
+        "min": -0.2,
+        "p25": -0.16,
+        "median": -0.14,
+        "p75": -0.07,
+        "max": 0.3
+      },
+      "canal_overflow_hours": 30
+    },
+    "rain_and_road_ge_10cm_combined": {
+      "hours_count": 68,
+      "r1h_mm": {
+        "count": 68,
+        "min": 0.0,
+        "p25": 0.2,
+        "median": 0.2,
+        "p75": 0.8,
+        "max": 5.8
+      },
+      "r3h_mm": {
+        "count": 64,
+        "min": 0.2,
+        "p25": 0.6,
+        "median": 0.8,
+        "p75": 2.95,
+        "max": 13.8
+      },
+      "canal_freeboard_m": {
+        "count": 68,
+        "min": -0.2,
+        "p25": -0.14,
+        "median": 0.03,
+        "p75": 0.1,
+        "max": 0.97
+      },
+      "canal_overflow_hours": 32
+    }
+  },
+  "canal_freeboard_and_rain_interaction": {
+    "canal_high_0<fb<=0.3m | light_rain_0<r3h<5mm": {
+      "hours": 95,
+      "wet_hours_any": 30,
+      "wet_hours_10cm_plus": 25,
+      "ceiling_20cm_hours": 5
+    },
+    "canal_high_0<fb<=0.3m | mod_heavy_rain_r3h>=5mm": {
+      "hours": 4,
+      "wet_hours_any": 4,
+      "wet_hours_10cm_plus": 4,
+      "ceiling_20cm_hours": 2
+    },
+    "canal_high_0<fb<=0.3m | no_rain_r3h==0": {
+      "hours": 29,
+      "wet_hours_any": 16,
+      "wet_hours_10cm_plus": 16,
+      "ceiling_20cm_hours": 11
+    },
+    "canal_high_0<fb<=0.3m | no_rain_telemetry": {
+      "hours": 5,
+      "wet_hours_any": 0,
+      "wet_hours_10cm_plus": 0,
+      "ceiling_20cm_hours": 0
+    },
+    "canal_normal_fb>0.3m | light_rain_0<r3h<5mm": {
+      "hours": 415,
+      "wet_hours_any": 14,
+      "wet_hours_10cm_plus": 7,
+      "ceiling_20cm_hours": 1
+    },
+    "canal_normal_fb>0.3m | no_rain_r3h==0": {
+      "hours": 752,
+      "wet_hours_any": 8,
+      "wet_hours_10cm_plus": 3,
+      "ceiling_20cm_hours": 2
+    },
+    "canal_normal_fb>0.3m | no_rain_telemetry": {
+      "hours": 78,
+      "wet_hours_any": 0,
+      "wet_hours_10cm_plus": 0,
+      "ceiling_20cm_hours": 0
+    },
+    "canal_overflow_fb<=0m | light_rain_0<r3h<5mm": {
+      "hours": 21,
+      "wet_hours_any": 21,
+      "wet_hours_10cm_plus": 21,
+      "ceiling_20cm_hours": 19
+    },
+    "canal_overflow_fb<=0m | mod_heavy_rain_r3h>=5mm": {
+      "hours": 7,
+      "wet_hours_any": 7,
+      "wet_hours_10cm_plus": 7,
+      "ceiling_20cm_hours": 7
+    },
+    "canal_overflow_fb<=0m | no_rain_r3h==0": {
+      "hours": 8,
+      "wet_hours_any": 8,
+      "wet_hours_10cm_plus": 8,
+      "ceiling_20cm_hours": 8
+    },
+    "canal_overflow_fb<=0m | no_rain_telemetry": {
+      "hours": 13,
+      "wet_hours_any": 13,
+      "wet_hours_10cm_plus": 13,
+      "ceiling_20cm_hours": 13
+    },
+    "no_canal_telemetry | light_rain_0<r3h<5mm": {
+      "hours": 4,
+      "wet_hours_any": 0,
+      "wet_hours_10cm_plus": 0,
+      "ceiling_20cm_hours": 0
+    },
+    "no_canal_telemetry | no_rain_r3h==0": {
+      "hours": 7,
+      "wet_hours_any": 0,
+      "wet_hours_10cm_plus": 0,
+      "ceiling_20cm_hours": 0
+    },
+    "no_canal_telemetry | no_rain_telemetry": {
+      "hours": 3,
+      "wet_hours_any": 0,
+      "wet_hours_10cm_plus": 0,
+      "ceiling_20cm_hours": 0
+    }
+  },
+  "tunnel_vs_regular_roads": {
+    "regular_road_sensors": {
+      "sensor_codes": [
+        "FL.BKA.02",
+        "FL.BKA.03",
+        "FL.BKA.04",
+        "FL.BKA.05",
+        "FL.BKA.06",
+        "FL.BKA.08"
+      ],
+      "sensor_count": 6,
+      "active_window": "2026-09-29 16:00 to 2026-11-28 23:00",
+      "usable_hours": 1441,
+      "wet_hours_ge_1cm": 121,
+      "wet_hours_ge_10cm": 104,
+      "hours_at_ceiling_ge_20cm": 68,
+      "max_depth_display": "≥ 20 ซม."
+    },
+    "tunnel_sensor_TN_BKA_01": {
+      "sensor_code": "TN.BKA.01",
+      "sensor_name": "อุโมงค์ทางลอดราบ 11",
+      "active_from_bkk": "2026-10-19T14:00:00+07:00",
+      "usable_hours": 760,
+      "wet_hours_ge_1cm": 13,
+      "wet_hours_ge_10cm": 8,
+      "max_depth_cm": 12.6,
+      "max_depth_display": "12.6 ซม.",
+      "note": "TN.BKA.01 เริ่มมีข้อมูลตั้งแต่วันที่ 29 ต.ค. 2569 (ก่อนหน้านั้นเป็น null จึงมี usable sensors 6 ตัวในช่วง ก.ย.–ต.ค.)"
+    }
+  },
+  "main_event_sep30_oct03": {
+    "description": "เหตุการณ์หลัก 30 ก.ย. – 3 ต.ค. 2569: เปรียบเทียบน้ำท่วมจากคลองล้นตลิ่ง (30 ก.ย.–2 ต.ค.) กับน้ำท่วมขังจากฝนตกโดยที่คลองไม่ล้นตลิ่ง (3 ต.ค.)",
+    "daily_breakdown": [
+      {
+        "dt": "2026-09-30",
+        "min_freeboard_m": -0.22,
+        "canal_overflow_hours": 24,
+        "rain_daily_sum_r1h_mm": 4.8,
+        "peak_r1h_mm": 0.6,
+        "peak_r3h_mm": 1.6,
+        "road_wet_hours": 24,
+        "road_wet_10cm_hours": 24,
+        "road_ceiling_20cm_hours": 24,
+        "max_road_depth_display": "≥ 20 ซม.",
+        "wet_window_hours": "00:00–23:00",
+        "traffy_flood_reports": 31,
+        "traffy_total_reports": 47
+      },
+      {
+        "dt": "2026-10-01",
+        "min_freeboard_m": -0.175,
+        "canal_overflow_hours": 14,
+        "rain_daily_sum_r1h_mm": 21.0,
+        "peak_r1h_mm": 5.8,
+        "peak_r3h_mm": 13.8,
+        "road_wet_hours": 24,
+        "road_wet_10cm_hours": 24,
+        "road_ceiling_20cm_hours": 24,
+        "max_road_depth_display": "≥ 20 ซม.",
+        "wet_window_hours": "00:00–23:00",
+        "traffy_flood_reports": 13,
+        "traffy_total_reports": 33
+      },
+      {
+        "dt": "2026-10-02",
+        "min_freeboard_m": -0.086,
+        "canal_overflow_hours": 4,
+        "rain_daily_sum_r1h_mm": 7.2,
+        "peak_r1h_mm": 1.4,
+        "peak_r3h_mm": 4.4,
+        "road_wet_hours": 19,
+        "road_wet_10cm_hours": 19,
+        "road_ceiling_20cm_hours": 7,
+        "max_road_depth_display": "≥ 20 ซม.",
+        "wet_window_hours": "00:00–18:00",
+        "traffy_flood_reports": 12,
+        "traffy_total_reports": 30
+      },
+      {
+        "dt": "2026-10-03",
+        "min_freeboard_m": 0.082,
+        "canal_overflow_hours": 0,
+        "rain_daily_sum_r1h_mm": 14.2,
+        "peak_r1h_mm": 4.0,
+        "peak_r3h_mm": 8.6,
+        "road_wet_hours": 12,
+        "road_wet_10cm_hours": 12,
+        "road_ceiling_20cm_hours": 4,
+        "max_road_depth_display": "≥ 20 ซม.",
+        "wet_window_hours": "11:00–22:00",
+        "traffy_flood_reports": 32,
+        "traffy_total_reports": 42
+      }
+    ]
+  },
+  "flood_events_summary": {
+    "total_events_detected": 18,
+    "excluded_start_censored_count": 1,
+    "excluded_start_censored_events": [
+      {
+        "event_id": 1,
+        "start_ts_bkk": "2026-09-29T15:00:00+07:00",
+        "end_ts_bkk": "2026-10-02T18:00:00+07:00",
+        "observed_duration_hours": 76,
+        "observed_wet_hours": 74,
+        "max_depth_display": "≥ 20 ซม.",
+        "min_freeboard_m": -0.295,
+        "reason_excluded_from_duration_stats": "start_censored=True: POPNIX เริ่มบันทึกเมื่อ 29 ก.ย. 15:00–16:00 ขณะที่มีน้ำท่วมขังอยู่แล้ว จึงไม่ทราบเวลาเริ่มจริง"
+      }
+    ],
+    "uncensored_events_count": 17,
+    "uncensored_duration_hours_stats": {
+      "count": 17,
+      "min": 1.0,
+      "p25": 2.0,
+      "median": 2.0,
+      "p75": 5.0,
+      "max": 12.0
+    },
+    "uncensored_wet_hours_stats": {
+      "count": 17,
+      "min": 1.0,
+      "p25": 2.0,
+      "median": 2.0,
+      "p75": 5.0,
+      "max": 12.0
+    },
+    "uncensored_events_reaching_10cm_count": 12,
+    "uncensored_events_reaching_ceiling_20cm_count": 3,
+    "uncensored_ge_10cm_duration_hours_stats": {
+      "count": 12,
+      "min": 1.0,
+      "p25": 1.75,
+      "median": 2.0,
+      "p75": 6.25,
+      "max": 12.0
+    }
+  },
+  "key_findings": [
+    "1. เปรียบเทียบชั่วโมงที่มีฝนตก (r1h > 0 หรือ r3h > 0): ในชั่วโมงที่ฝนตกแต่ถนนแห้ง (0 ซม.) ค่ากลาง (median) ของ r1h = 0.2 มม. และ r3h = 0.2 มม. (ระยะพ้นตลิ่งคลองบางบัว median +0.62 ม.) ในขณะที่ชั่วโมงที่ถนนมีน้ำขังตั้งแต่ 10 ซม. ขึ้นไป เกิดขึ้นได้ใน 2 กลไกหลัก คือ (ก) คลองบางบัวล้นตลิ่งหรือปริ่มตลิ่ง (freeboard <= +0.10 ม.) ซึ่งแม้ฝนเพิ่มเพียง 1–6 มม./3 ชม. ก็ทำให้น้ำขังระดับ ≥ 20 ซม. ต่อเนื่อง และ (ข) ฝนตกสะสมในพื้นที่ (เช่น วันที่ 3 ต.ค. ฝนรวม 14.2–14.6 มม., peak r1h = 4.0 มม., peak r3h = 8.6 มม.) ทำให้น้ำท่วมถนน ≥ 20 ซม. นาน 12 ชม. แม้คลองต่ำกว่าตลิ่ง (+0.08 ถึง +0.31 ม.)",
+    "2. เหตุการณ์หลัก 30 ก.ย. – 3 ต.ค. 2569: ช่วง 30 ก.ย. – 2 ต.ค. คลองบางบัวล้นตลิ่งต่อเนื่อง (freeboard ต่ำสุด -0.225 ม., -0.174 ม., -0.095 ม.) ทำให้ถนนมีน้ำขัง 24 / 24 / 19 ชั่วโมงต่อวัน (ความลึกสูงสุด ≥ 20 ซม.) ส่วนวันที่ 3 ต.ค. ระดับน้ำคลองลดลงต่ำกว่าตลิ่งแล้ว (freeboard ต่ำสุด +0.082 ม.) แต่เกิดฝนตกสะสมในแขวง 14.2 มม. (สถานีรหัส 1 วัดได้ 14.2 มม. / สถานีใกล้เคียง 14.6 มม.) ส่งผลให้ถนนท่วมขัง 12 ชั่วโมง (11:00–22:00 น.) สูงสุด ≥ 20 ซม.",
+    "3. การแยกอุโมงค์ TN.BKA.01 ออกจากถนนปกติ 6 จุด: TN.BKA.01 (อุโมงค์ทางลอดราบ 11) เริ่มมีข้อมูลเมื่อ 29 ต.ค. 2569 และพบน้ำขังเพียง 13 ชั่วโมงจาก 760 ชั่วโมงที่ใช้ได้ ในขณะที่เหตุการณ์น้ำขังหลักในช่วง ก.ย.–ต.ค. มาจากเซ็นเซอร์ถนนผิวจราจร 6 จุด (FL.BKA.02..08)",
+    "4. ระยะเวลาน้ำขังจาก flood_events (รวม 18 เหตุการณ์): เมื่อตัดเหตุการณ์ที่ 1 (29 ก.ย. 15:00 – 2 ต.ค. 18:00, กินเวลาที่สังเกตได้ 76 ชม. / เจอน้ำ 74 ชม.) ออกเนื่องจาก start_censored = True เหลือเหตุการณ์ที่ทราบเวลาเริ่มจริง 17 ครั้ง มีระยะเวลาน้ำขังตั้งแต่ 1 ถึง 12 ชั่วโมง (ค่ากลาง median = 2.0 ชม., IQR = 2.0–5.0 ชม.) โดยมี 3 เหตุการณ์ที่ระดับน้ำแตะเพดาน ≥ 20 ซม."
+  ],
+  "limitations": [
+    "POPNIX เริ่มมีข้อมูลตั้งแต่วันที่ 29 ก.ย. 2569 เวลา 15:00–16:00 น. ทำให้ช่วงข้อมูลศึกษาเหลือประมาณ 2 เดือน และเดือน พ.ย. แทบไม่มีฝนหนักหรือน้ำขังยาว",
+    "เหตุการณ์แรก (Event 1: 29 ก.ย. 15:00 – 2 ต.ค. 18:00) มี start_censored = True จึงต้องตัดออกจากการคำนวณสถิติระยะเวลาน้ำขัง",
+    "จำนวนเหตุการณ์น้ำขังที่ไม่ถูกตัดเวลาเริ่มมี 17 ครั้ง (รวมทั้งหมด 18 ครั้ง) ซึ่งไม่มากพอสำหรับการสรุปนัยสำคัญเชิงสถิติขั้นสูง จึงรายงานเป็นช่วงค่า (min/IQR/median/max) และกรณีศึกษา",
+    "เพดานการวัดความลึกของเซ็นเซอร์ถนนอยู่ที่ 20 ซม. (depth_censored = True) จึงต้องรายงานเป็น '≥ 20 ซม.' ไม่สามารถหาค่าเฉลี่ยความลึกหรือเปรียบเทียบความรุนแรงเหนือ 20 ซม. ได้"
+  ]
+}
