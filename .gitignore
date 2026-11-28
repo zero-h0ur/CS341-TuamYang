@@ -36,3 +36,5 @@ web/dist/
 node_modules/
 .aws-sam/
 
+# Local exploration caches (POPNIX frames, Traffy counts)
+work/
