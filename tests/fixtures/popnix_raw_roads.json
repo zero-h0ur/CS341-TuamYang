@@ -1,0 +1,33 @@
+{
+  "summary": {"total": 2, "wet": 1, "dry": 1},
+  "roads": [
+    {
+      "code": "FL.BKA.02",
+      "kind": 1,
+      "grp": 1,
+      "name": "ถ.พหลโยธิน (ซ.พหลโยธิน 55/1)",
+      "road": "ถนนพหลโยธิน",
+      "district": "บางเขน",
+      "lat": 13.87642,
+      "lng": 100.5967,
+      "msg_fail": null,
+      "depth": 0,
+      "measured_at": "2026-11-28 16:20:00",
+      "level": "dry"
+    },
+    {
+      "code": "TN.BKA.01",
+      "kind": 1,
+      "grp": 1,
+      "name": "อุโมงค์บางเขน",
+      "road": "ถนนงามวงศ์วาน",
+      "district": "บางเขน",
+      "lat": 13.8548,
+      "lng": 100.5852,
+      "msg_fail": null,
+      "depth": null,
+      "measured_at": "2026-11-28 16:20:00",
+      "level": "dry"
+    }
+  ]
+}

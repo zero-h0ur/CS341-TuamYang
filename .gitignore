@@ -27,6 +27,10 @@ data/review/traffy/
 data/trusted/traffy/
 data/processed/traffy/
 data/quarantine/traffy/
+data/raw/popnix/
+data/incoming/popnix/
+data/trusted/popnix_roads/
+data/trusted/popnix_rain/
 dist/
 web/dist/
 node_modules/
