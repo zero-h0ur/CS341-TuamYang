@@ -1,0 +1,228 @@
+{
+  "schema_version": "1.0",
+  "has_combined_row": false,
+  "no_combined_row_reason_th": "ไม่รวม 2 ช่วงเป็นแถวเดียว เพราะคนละช่วงเวลา (ฝนและวิธีคัดรายงานต่างกัน) และการรวมจะทำให้เห็นความต่างที่ไม่ได้มีอยู่จริงในช่วงที่ 2",
+  "diff_note_th": "คนละช่วงเวลา (ฝนและวิธีคัดรายงานต่างกัน)",
+  "continuity_audit": {
+    "first_overflow_hour": {
+      "timestamp_bkk": "2026-09-25T07:00:00+07:00",
+      "label_th": "25 ก.ย. 07:00",
+      "min_freeboard_cm": -5.1
+    },
+    "bridge_start_bkk": "2026-09-26T23:00:00+07:00",
+    "bridge_end_bkk": "2026-09-30T00:00:00+07:00",
+    "hours_checked": 74,
+    "hours_below_bank": 0,
+    "hours_missing_data": 1,
+    "missing_hour_labels": [
+      "26 ก.ย. 23:00"
+    ],
+    "is_strictly_continuous": false,
+    "w2_opening_phrase": "น้ำถึงริมตลิ่งอยู่แล้วตั้งแต่ต้นช่วง"
+  },
+  "home_summary_metrics": {
+    "rain_24h_peak_mm": 230.2,
+    "rain_24h_peak_int": 230,
+    "peak_cm": 62.4,
+    "peak_cm_int": 62,
+    "flood_total": 145,
+    "overflow_hours": 42,
+    "closest_cm": 8.2,
+    "closest_cm_int": 8,
+    "oct3_road_hours": 12,
+    "n_below_w1": 15,
+    "flood_below_w1": 2,
+    "pct_over_w2": 57.14,
+    "pct_below_w2": 58.43,
+    "over_w2_flood": 36,
+    "over_w2_total": 63,
+    "below_w2_flood": 52,
+    "below_w2_total": 89,
+    "canal_house_thresholds": {
+      "sep24_26": [
+        {
+          "floor_above_bank_cm": 0,
+          "hours_entered": 40,
+          "first_label_th": "25 ก.ย. 07:00",
+          "last_label_th": "26 ก.ย. 22:00",
+          "max_depth_in_house_cm": 62
+        },
+        {
+          "floor_above_bank_cm": 20,
+          "hours_entered": 37,
+          "first_label_th": "25 ก.ย. 10:00",
+          "last_label_th": "26 ก.ย. 22:00",
+          "max_depth_in_house_cm": 42
+        },
+        {
+          "floor_above_bank_cm": 50,
+          "hours_entered": 22,
+          "first_label_th": "26 ก.ย. 01:00",
+          "last_label_th": "26 ก.ย. 22:00",
+          "max_depth_in_house_cm": 12
+        }
+      ],
+      "sep30_oct03": [
+        {
+          "floor_above_bank_cm": 0,
+          "hours_entered": 42,
+          "first_label_th": "30 ก.ย. 00:00",
+          "last_label_th": "2 ต.ค. 03:00",
+          "max_depth_in_house_cm": 22
+        },
+        {
+          "floor_above_bank_cm": 20,
+          "hours_entered": 2,
+          "first_label_th": "30 ก.ย. 00:00",
+          "last_label_th": "30 ก.ย. 01:00",
+          "max_depth_in_house_cm": 2
+        },
+        {
+          "floor_above_bank_cm": 50,
+          "hours_entered": 0,
+          "first_label_th": null,
+          "last_label_th": null,
+          "max_depth_in_house_cm": 0
+        }
+      ]
+    }
+  },
+  "windows": [
+    {
+      "id": "sep24_26",
+      "short_label_th": "ช่วงที่ 1 (24–26 ก.ย.)",
+      "label_th": "ช่วงที่ 1: 24–26 ก.ย. 2569",
+      "total_hours": 72,
+      "has_road_sensors": false,
+      "has_hourly_rain": false,
+      "traffy_method_th": "คัดจากชื่อแขวงในข้อความที่อยู่",
+      "sources_th": [
+        "ThaiWater (ระดับน้ำคลองทุก 10 นาที + ฝนรายวัน 07:00–07:00)",
+        "Traffy Fondue (คัดจากข้อความที่อยู่)"
+      ],
+      "rain_headline_th": "สูงสุด 230 มม. ใน 24 ชม. (รอบ 07:00–07:00)",
+      "peak_canal_above_bank_cm": 62.4,
+      "total_reports": 176,
+      "total_flood_reports": 145,
+      "overflow_vs_non_overflow": {
+        "overflow": {
+          "hours_total": 40,
+          "hours_with_reports": 37,
+          "hours_zero_reports": 3,
+          "total_reports": 159,
+          "flood_reports": 141,
+          "uncertain_reports": 0,
+          "non_flood_reports": 18,
+          "flood_ratio_pct": 88.68,
+          "has_enough_n": true
+        },
+        "non_overflow": {
+          "hours_total": 31,
+          "hours_with_reports": 10,
+          "hours_zero_reports": 21,
+          "total_reports": 15,
+          "flood_reports": 2,
+          "uncertain_reports": 1,
+          "non_flood_reports": 12,
+          "flood_ratio_pct": 13.33,
+          "has_enough_n": false
+        },
+        "excluded_no_telemetry_hours": 1,
+        "excluded_no_telemetry_reports": 2,
+        "confounding_note": "แยกผลของระดับน้ำออกจากผลของพายุไม่ได้"
+      },
+      "reconciliation": {
+        "overflow_flood": 141,
+        "non_overflow_flood": 2,
+        "no_telemetry_flood": 2,
+        "total_flood": 145
+      }
+    },
+    {
+      "id": "sep30_oct03",
+      "short_label_th": "ช่วงที่ 2 (30 ก.ย.–3 ต.ค.)",
+      "label_th": "ช่วงที่ 2: 30 ก.ย.–3 ต.ค. 2569",
+      "total_hours": 96,
+      "has_road_sensors": true,
+      "has_hourly_rain": true,
+      "traffy_method_th": "คัดจากพิกัดในขอบเขตแขวงอนุสาวรีย์",
+      "sources_th": [
+        "POPNIX (จุดตรวจวัดบนถนน 6 จุด + ฝนรายชั่วโมง)",
+        "ThaiWater (ระดับน้ำคลองทุก 10 นาที)",
+        "Traffy Fondue (คัดจากพิกัดในขอบเขตแขวง)"
+      ],
+      "rain_headline_th": "มีข้อมูลฝนรายชั่วโมง (r1h) จาก POPNIX",
+      "peak_canal_above_bank_cm": 22.0,
+      "total_reports": 152,
+      "total_flood_reports": 88,
+      "hours_road_10cm": 79,
+      "oct3_summary": {
+        "dt": "2026-10-03",
+        "canal_always_below_bank": true,
+        "closest_freeboard_cm": 8.2,
+        "closest_freeboard_cm_int": 8,
+        "closest_hour_label_th": "3 ต.ค. 15:00",
+        "road_10cm_hours": 12,
+        "road_10cm_first_label_th": "3 ต.ค. 11:00",
+        "road_10cm_last_label_th": "3 ต.ค. 22:00"
+      },
+      "overflow_vs_non_overflow": {
+        "overflow": {
+          "hours_total": 42,
+          "hours_with_reports": 23,
+          "hours_zero_reports": 19,
+          "total_reports": 63,
+          "flood_reports": 36,
+          "uncertain_reports": 1,
+          "non_flood_reports": 26,
+          "flood_ratio_pct": 57.14,
+          "has_enough_n": true
+        },
+        "non_overflow": {
+          "hours_total": 54,
+          "hours_with_reports": 38,
+          "hours_zero_reports": 16,
+          "total_reports": 89,
+          "flood_reports": 52,
+          "uncertain_reports": 1,
+          "non_flood_reports": 36,
+          "flood_ratio_pct": 58.43,
+          "has_enough_n": true
+        },
+        "excluded_no_telemetry_hours": 0,
+        "excluded_no_telemetry_reports": 0,
+        "confounding_note": "แยกผลของระดับน้ำคลองออกจากผลของฝนในพื้นที่ไม่ได้"
+      },
+      "road_wet_vs_dry": {
+        "road_flood_10cm": {
+          "hours_total": 79,
+          "hours_with_reports": 53,
+          "hours_zero_reports": 26,
+          "total_reports": 141,
+          "flood_reports": 81,
+          "uncertain_reports": 2,
+          "non_flood_reports": 58,
+          "flood_ratio_pct": 57.45,
+          "has_enough_n": true
+        },
+        "road_below_10cm": {
+          "hours_total": 17,
+          "hours_with_reports": 8,
+          "hours_zero_reports": 9,
+          "total_reports": 11,
+          "flood_reports": 7,
+          "uncertain_reports": 0,
+          "non_flood_reports": 4,
+          "flood_ratio_pct": 63.64,
+          "has_enough_n": false
+        }
+      },
+      "reconciliation": {
+        "overflow_flood": 36,
+        "non_overflow_flood": 52,
+        "no_telemetry_flood": 0,
+        "total_flood": 88
+      }
+    }
+  ]
+}

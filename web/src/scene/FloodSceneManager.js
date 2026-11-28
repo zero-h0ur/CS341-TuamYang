@@ -7,9 +7,10 @@ import { RainSystem } from "./RainSystem.js";
 import { DamageHighlighter } from "./DamageHighlighter.js";
 
 const CAMERA_PRESETS = {
-  overview: { pos: [12.1, 8.9, 15.1], target: [0.0, 1.3, 0.6] },
+  overview: { pos: [13.4, 9.2, 16.4], target: [1.1, 1.2, 0.5] },
   interior: { pos: [4.2, 2.2, 4.6], target: [-0.4, 0.85, -1.6] },
   canal: { pos: [6.4, 1.8, 6.8], target: [1.5, 0.1, 3.2] },
+  road: { pos: [12.8, 3.4, 6.4], target: [7.4, 0.15, 0.0] },
 };
 
 export class FloodSceneManager {
@@ -26,7 +27,7 @@ export class FloodSceneManager {
     this.scene.background = new THREE.Color(0xe5eee4);
     this.scene.fog = new THREE.FogExp2(0xe5eee4, 0.018);
 
-    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
+    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.3, 100);
     this.camera.position.set(...CAMERA_PRESETS.overview.pos);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -58,6 +59,8 @@ export class FloodSceneManager {
     this.sun.shadow.camera.right = 10;
     this.sun.shadow.camera.top = 10;
     this.sun.shadow.camera.bottom = -10;
+    this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.02;
     this.scene.add(this.sun);
 
     this.fill = new THREE.DirectionalLight(0xc9e1ec, 0.3);
@@ -65,7 +68,7 @@ export class FloodSceneManager {
     this.scene.add(this.fill);
 
     // Procedural world
-    buildEnvironment(this.scene);
+    this.env = buildEnvironment(this.scene);
     this.house = buildHouse(this.scene);
     this.water = new WaterLayer(this.scene);
     this.rain = new RainSystem(this.scene);
@@ -77,9 +80,37 @@ export class FloodSceneManager {
     this._animate();
   }
 
-  setState({ freeboardCm, floorAboveBankCm, rainVisualMmHr, cutaway, assets, active }) {
+  setState({
+    freeboardCm,
+    floorAboveBankCm,
+    rainVisualMmHr,
+    cutaway,
+    assets,
+    active,
+    showRoadWater = false,
+    roadDepthCm = 0,
+    roadDepthCensored = false,
+  }) {
     this.house.setCutaway(Boolean(cutaway));
     this.house.updateFloorElevation(floorAboveBankCm);
+    this.water.setRoadWater(showRoadWater, roadDepthCm, roadDepthCensored);
+
+    // Update roadside POPNIX sensor beacon color
+    if (this.env?.roadBeaconMat) {
+      if (!showRoadWater) {
+        this.env.roadBeaconMat.color.setHex(0x94a3b8);
+        this.env.roadBeaconMat.emissive.setHex(0x475569);
+      } else if (roadDepthCm >= 10) {
+        this.env.roadBeaconMat.color.setHex(0xf97316);
+        this.env.roadBeaconMat.emissive.setHex(0xc2410c);
+      } else if (roadDepthCm > 0) {
+        this.env.roadBeaconMat.color.setHex(0xfacc15);
+        this.env.roadBeaconMat.emissive.setHex(0xa16207);
+      } else {
+        this.env.roadBeaconMat.color.setHex(0x22c55e);
+        this.env.roadBeaconMat.emissive.setHex(0x15803d);
+      }
+    }
 
     if (active && freeboardCm !== null && freeboardCm !== undefined) {
       this.water.setTarget(freeboardCm, rainVisualMmHr);

@@ -1,164 +1,176 @@
-import React, { useEffect, useState } from "react";
-import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, MapPin, Pause, Play } from "lucide-react";
-import { CanalPlot, ReportBars } from "./components/ReplayChart.jsx";
-import { hasUsableCanalReading } from "./domain/dataStatus.js";
+import React from "react";
+import { ArrowRight, MapPin } from "lucide-react";
 
-export function describeCanalLevel(freeboardCm) {
-  if (!Number.isFinite(freeboardCm)) return "ไม่มีข้อมูลระดับน้ำ";
-  if (freeboardCm === 0) return "เท่าขอบตลิ่ง";
-  return (freeboardCm < 0 ? "สูงกว่าขอบตลิ่ง " : "ต่ำกว่าขอบตลิ่ง ") + Math.abs(freeboardCm).toFixed(1) + " ซม.";
+function valOrDash(v) {
+  return v === null || v === undefined || v === "" ? "—" : v;
 }
 
-export const eventDates = "24–26 ก.ย. 2569";
-
+/**
+ * Home Page (ภาพรวม):
+ * - Plain-Thai question heading for general public
+ * - 2 side-by-side event window cards (NO WebGL loaded here)
+ * - Exact 3-line summary driven strictly from exported JSON metrics (never guessed)
+ */
 export function HomePage({ bundle }) {
-  const { replay, station, meta } = bundle;
-  const peak = replay.peak_overflow_hour;
-  const peakHour = replay.timeline[peak.index];
-  const peakAvailable = hasUsableCanalReading(peakHour, station);
-  const firstOverflow = replay.first_overflow_hour;
-  const highHours = replay.overflow_vs_non_overflow.overflow.hours_total;
+  const { meta, comparison } = bundle;
+  const hm = comparison?.home_summary_metrics || {};
+  const [w1, w2] = comparison?.windows || [];
 
-  return (
-    <div className="home-page">
-      <section className="hero" aria-labelledby="home-title">
-        <div className="hero-story">
-          <h1 id="home-title">เหตุการณ์น้ำท่วม<br />ที่อนุสาวรีย์</h1>
-          <p className="location"><MapPin size={17} aria-hidden="true" /> แขวง{meta.scope.khwaeng} เขต{meta.scope.khet} <span>{eventDates}</span></p>
-          <p className="hero-summary">
-            ระดับน้ำคลองบางบัวสูงเกินขอบตลิ่ง ระหว่างเหตุการณ์มีรายงาน Traffy ที่เข้าข่ายน้ำท่วม
-            {" "}{replay.total_flood_reports} รายงานในแขวงอนุสาวรีย์
-          </p>
-          <a className="button button-primary hero-action" href="#/replay">
-            ดูเหตุการณ์ย้อนหลัง <ArrowRight size={18} aria-hidden="true" />
-          </a>
-        </div>
-        <figure className="hero-figure">
-          <div className="hero-figure-label">
-            <h2>ระดับน้ำคลองบางบัว</h2>
-            <span>{replay.total_hours} ชั่วโมง</span>
-          </div>
-          <CanalPlot timeline={replay.timeline} station={station} selectedIndex={peak.index} />
-          <figcaption className="peak-caption">
-            <span className="peak-dot" aria-hidden="true" />
-            <div>
-              <span>จุดสูงสุดในช่วงที่ศึกษา · {peak.label_th} น.</span>
-              <strong>{describeCanalLevel(peakAvailable ? peak.min_freeboard_cm : null)}</strong>
-            </div>
-          </figcaption>
-        </figure>
-      </section>
-      <section className="story-summary" aria-labelledby="story-summary-title">
-        <h2 id="story-summary-title">ภาพรวมในสามวัน</h2>
-        <div>
-          {firstOverflow && (
-            <p>สถานีเริ่มวัดน้ำได้ถึงขอบตลิ่งหรือสูงกว่าในช่วง{" "}
-              <a href={"#/replay?hour=" + firstOverflow.index}>{firstOverflow.label_th} น.</a>{" "}
-              และพบระดับน้ำถึงเกณฑ์นี้ใน <strong>{highHours} ชั่วโมง</strong> ตลอดช่วงที่ศึกษา</p>
-          )}
-          <p className="subtle">ระดับน้ำมาจากสถานี{station.station_name_th} ส่วน Traffy ใช้เวลาแจ้งเรื่องของประชาชน</p>
-        </div>
-      </section>
-    </div>
-  );
-}
+  const rainPeak = valOrDash(hm.rain_24h_peak_int);
+  const peakCm = valOrDash(hm.peak_cm_int);
+  const floodTotal = valOrDash(hm.flood_total);
+  const overflowHours = valOrDash(hm.overflow_hours);
+  const closestCm = valOrDash(hm.closest_cm_int);
+  const oct3RoadHours = valOrDash(hm.oct3_road_hours);
+  const nBelowW1 = valOrDash(hm.n_below_w1);
+  const pctOverW2 = valOrDash(hm.pct_over_w2);
+  const pctBelowW2 = valOrDash(hm.pct_below_w2);
+  const w1Floors = hm.canal_house_thresholds?.sep24_26 || [];
+  const w2Floors = hm.canal_house_thresholds?.sep30_oct03 || [];
 
-export function ReplayPage({ bundle, initialHour }) {
-  const { replay, station } = bundle;
-  const { timeline, peak_overflow_hour: peak } = replay;
-  const [selectedIndex, setSelectedIndex] = useState(timeline[initialHour]?.index ?? peak.index);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const hour = timeline[selectedIndex];
-  const hasCanalReading = hasUsableCanalReading(hour, station);
-  const lastIndex = timeline.length - 1;
-
-  useEffect(() => {
-    if (!isPlaying) return;
-    if (selectedIndex >= lastIndex) {
-      setIsPlaying(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setSelectedIndex((index) => index + 1), 640);
-    return () => window.clearTimeout(timer);
-  }, [isPlaying, lastIndex, selectedIndex]);
-
-  function chooseHour(index) {
-    setIsPlaying(false);
-    setSelectedIndex(index);
-  }
-
-  function togglePlay() {
-    if (!isPlaying && selectedIndex === lastIndex) setSelectedIndex(0);
-    setIsPlaying((playing) => !playing);
+  function formatFloorRange(entry) {
+    if (!entry || entry.hours_entered === 0) return "ไม่พบชั่วโมงที่น้ำคลองสูงกว่าพื้นบ้านระดับนี้";
+    return `${entry.first_label_th} – ${entry.last_label_th} (รวม ${entry.hours_entered} ชม., สูงสุดบนพื้นบ้านประมาณ ${entry.max_depth_in_house_cm} ซม.)`;
   }
 
   return (
-    <div className="inner-page replay-page">
-      <header className="page-heading">
-        <h1>ดูเหตุการณ์ย้อนหลัง</h1>
-        <p>เลือกชั่วโมงเพื่อดูระดับน้ำคลองบางบัวและรายงาน Traffy ในแขวงอนุสาวรีย์</p>
-        <p className="page-date"><CalendarDays size={17} aria-hidden="true" /> {eventDates} · เวลาไทย</p>
+    <article className="home-page">
+      <header className="home-hero">
+        <p className="location">
+          <MapPin size={17} aria-hidden="true" />
+          แขวง{meta.scope.khwaeng} เขต{meta.scope.khet}
+          <span>· {meta.scope.corridor}</span>
+        </p>
+        <h1>น้ำท่วมในแขวงอนุสาวรีย์ เขตบางเขน เกิดอะไรขึ้นบ้าง?</h1>
+        <p className="hero-summary">
+          เปรียบเทียบเหตุการณ์ย้อนหลัง 2 ช่วงเวลา จากระดับน้ำคลองบางบัว จุดตรวจวัดบนถนน และเรื่องแจ้งในแอป Traffy Fondue
+          เพื่อดูว่าข้อมูลบอกอะไรได้ และยังบอกอะไรไม่ได้
+        </p>
+        <p className="disclaimer-pill">{meta.disclaimer}</p>
       </header>
-      <section className="replay-layout" aria-labelledby="timeline-heading">
-        <div className="timeline">
-          <div className="timeline-heading">
-            <h2 id="timeline-heading">ระดับน้ำเทียบขอบตลิ่ง</h2>
-            <p className="subtle">ค่าสูงสุดในแต่ละชั่วโมง · สถานี{station.station_name_th}</p>
-          </div>
-          <div className="replay-reading" aria-live={isPlaying ? "off" : "polite"} aria-atomic="true">
-            <time dateTime={hour.timestamp_bkk}>{hour.label_th} น.</time>
-            <strong>{describeCanalLevel(hasCanalReading ? hour.min_freeboard_cm : null)}</strong>
-            {selectedIndex === peak.index && hasCanalReading && <span>ระดับน้ำสูงสุดที่วัดได้</span>}
-          </div>
-          <CanalPlot timeline={timeline} station={station} selectedIndex={selectedIndex} showMissing />
-          <div className="time-control">
-            <label htmlFor="replay-hour">เลือกชั่วโมง</label>
-            <div className="time-stepper">
-              <button className="button button-outline step-button" type="button" aria-label="ชั่วโมงก่อนหน้า"
-                disabled={selectedIndex === 0} onClick={() => chooseHour(selectedIndex - 1)}>
-                <ChevronLeft size={20} aria-hidden="true" />
-              </button>
-              <input id="replay-hour" type="range" min="0" max={lastIndex} value={selectedIndex}
-                aria-valuetext={hour.label_th + " น."} onChange={(event) => chooseHour(Number(event.target.value))} />
-              <button className="button button-outline step-button" type="button" aria-label="ชั่วโมงถัดไป"
-                disabled={selectedIndex === lastIndex} onClick={() => chooseHour(selectedIndex + 1)}>
-                <ChevronRight size={20} aria-hidden="true" />
-              </button>
-            </div>
-            <div className="time-jumps">
-              <button type="button" className="button button-outline" onClick={togglePlay}>
-                {isPlaying ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
-                {isPlaying ? "หยุดเล่น" : "เล่นตามเวลา"}
-              </button>
-              <button className="text-button" type="button" onClick={() => chooseHour(0)}>เริ่มจากวันแรก</button>
-              <button className="text-button" type="button" onClick={() => chooseHour(peak.index)}>ไปจุดน้ำสูงสุด</button>
-            </div>
-          </div>
-        </div>
-        <aside className="hour-summary" aria-labelledby="hour-heading">
-          <h2 id="hour-heading">ฝนและรายงาน Traffy</h2>
-          <dl className="hour-details">
-            <div>
-              <dt>เข้าข่ายน้ำท่วมในชั่วโมงนี้</dt>
-              <dd>{hour.flood_reports} <small>จาก {hour.total_reports} รายงาน</small></dd>
-            </div>
-            <div>
-              <dt>ฝนรวมของวัน</dt>
-              <dd>{Number.isFinite(hour.rainfall_daily_mm) ? hour.rainfall_daily_mm.toFixed(1) + " มม." : "ไม่มีข้อมูล"}</dd>
-            </div>
-          </dl>
-          <a className="button button-outline" href={"#/simulate?hour=" + selectedIndex}>
-            ทดลองกับบ้าน 3D <ArrowRight size={16} aria-hidden="true" />
-          </a>
-        </aside>
+
+      {/* 2 Event Window Cards Side-by-Side */}
+      <section className="event-cards-grid" aria-label="ช่วงเหตุการณ์ที่ศึกษา 2 ช่วง">
+        {w1 && (
+          <article className="event-card">
+            <div className="card-kicker">ช่วงที่ 1 · {w1.total_hours} ชั่วโมง</div>
+            <h2>{w1.label_th}</h2>
+            <p className="subtle">
+              มีข้อมูลระดับน้ำคลองบางบัว (ทุก 10 นาที) ฝนรายวันรอบ 07:00–07:00 และเรื่องแจ้งในแอป (ยังไม่มีจุดตรวจวัดบนถนน)
+            </p>
+            <dl className="card-metrics">
+              <div>
+                <dt>ฝนหนักสุดใน 24 ชม.</dt>
+                <dd>{rainPeak} มม.</dd>
+              </div>
+              <div>
+                <dt>น้ำคลองสูงกว่าริมตลิ่งสูงสุด</dt>
+                <dd>+{peakCm} ซม.</dd>
+              </div>
+              <div>
+                <dt>เรื่องแจ้งน้ำท่วมในแอป</dt>
+                <dd>{floodTotal} เรื่อง</dd>
+              </div>
+            </dl>
+            <a className="button button-primary" href="#/explore?window=sep24_26">
+              สำรวจช่วงที่ 1 รายชั่วโมง
+              <ArrowRight size={17} aria-hidden="true" />
+            </a>
+          </article>
+        )}
+
+        {w2 && (
+          <article className="event-card">
+            <div className="card-kicker">ช่วงที่ 2 · {w2.total_hours} ชั่วโมง · ครบ 3 แหล่งข้อมูล</div>
+            <h2>{w2.label_th}</h2>
+            <p className="subtle">
+              น้ำถึงริมตลิ่งอยู่แล้วตั้งแต่ต้นช่วง — มีครบทั้งจุดตรวจวัดบนถนน 6 จุด ฝนรายชั่วโมง ระดับน้ำคลอง และเรื่องแจ้งในแอป
+            </p>
+            <dl className="card-metrics">
+              <div>
+                <dt>คลองอยู่ที่ริมตลิ่งหรือสูงกว่า</dt>
+                <dd>{overflowHours} ชม.</dd>
+              </div>
+              <div>
+                <dt>จุดตรวจวัดบนถนนพบน้ำ ≥ 10 ซม.</dt>
+                <dd>{valOrDash(w2.hours_road_10cm)} ชม.</dd>
+              </div>
+              <div>
+                <dt>วันที่ 3 ต.ค. (คลองต่ำกว่าตลิ่งตลอดวัน)</dt>
+                <dd>ถนนพบน้ำ ≥ 10 ซม. {oct3RoadHours} ชม.</dd>
+              </div>
+            </dl>
+            <a className="button button-primary" href="#/explore?window=sep30_oct03">
+              สำรวจช่วงที่ 2 รายชั่วโมง
+              <ArrowRight size={17} aria-hidden="true" />
+            </a>
+          </article>
+        )}
       </section>
-      <details className="disclosure secondary-chart">
-        <summary>ดูจำนวนรายงาน Traffy ตลอด 72 ชั่วโมง</summary>
-        <ReportBars timeline={timeline} selectedIndex={selectedIndex} />
-      </details>
-      <div className="page-next">
-        <a className="text-link" href={"#/analysis?hour=" + selectedIndex}>อ่านผลวิเคราะห์ <ArrowRight size={17} aria-hidden="true" /></a>
-      </div>
-    </div>
+
+      {/* Exact 3-Line Summary from Exported Data */}
+      <section className="summary-3lines" aria-labelledby="summary-heading">
+        <div className="summary-3lines-head">
+          <h2 id="summary-heading">สรุป 3 ข้อจากข้อมูลจริง</h2>
+          <span className="subtle">
+            หมายเหตุ: ช่วงที่ 1 และช่วงที่ 2 เป็น{comparison?.diff_note_th || "คนละช่วงเวลา (ฝนและวิธีคัดรายงานต่างกัน)"}
+          </span>
+        </div>
+        <ol className="summary-list">
+          <li>
+            <strong>ช่วงที่ 1 (24–26 ก.ย.):</strong> ฝนหนัก (วัดได้ {rainPeak} มม. ใน 24 ชั่วโมง)
+            น้ำคลองบางบัวสูงกว่าริมตลิ่งสูงสุด {peakCm} ซม. มีเรื่องแจ้งน้ำท่วมในแอป {floodTotal} เรื่อง
+          </li>
+          <li>
+            <strong>ช่วงที่ 2 (30 ก.ย.–3 ต.ค.):</strong> น้ำคลองอยู่ที่ริมตลิ่งหรือสูงกว่ารวม {overflowHours} ชั่วโมง
+            ส่วนวันที่ 3 ต.ค. น้ำคลองต่ำกว่าริมตลิ่งตลอดวัน (ใกล้สุดเหลือ {closestCm} ซม.)
+            แต่จุดตรวจวัดบนถนนพบน้ำ ≥ 10 ซม. อย่างน้อย 1 จุด รวม {oct3RoadHours} ชั่วโมง
+          </li>
+          <li>
+            <strong>สิ่งที่ข้อมูลยังบอกไม่ได้:</strong> ข้อมูลนี้ยังบอกไม่ได้ว่าน้ำล้นคลองทำให้มีคนแจ้งน้ำท่วมมากขึ้นหรือไม่
+            ช่วงที่ 1 มีเรื่องแจ้งตอนน้ำต่ำกว่าตลิ่งเพียง {nBelowW1} เรื่อง น้อยเกินจะเทียบ
+            ส่วนช่วงที่ 2 สัดส่วนเรื่องแจ้งน้ำท่วมใกล้เคียงกัน ({pctOverW2}% ตอนน้ำล้น, {pctBelowW2}% ตอนต่ำกว่า)
+          </li>
+        </ol>
+
+        {(w1Floors.length > 0 || w2Floors.length > 0) && (
+          <div className="house-threshold-box">
+            <h3>ช่วงเวลาที่น้ำคลองบางบัวสูงกว่าพื้นชั้น 1 (กรณีบ้านตัวอย่างสมมติริมคลอง)</h3>
+            <p className="subtle">
+              คำนวณจากระดับน้ำคลองจริงเทียบกับความสูงพื้นบ้านสมมติเหนือริมตลิ่ง (ไม่ใช่ระดับพื้นบ้านจริงรายหลัง และยังไม่รวมน้ำขังจากฝนบนผิวถนน)
+            </p>
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>ความสูงพื้นชั้น 1 เทียบริมตลิ่ง</th>
+                    <th>ช่วงที่ 1 (24–26 ก.ย.)</th>
+                    <th>ช่วงที่ 2 (30 ก.ย.–3 ต.ค.)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {w1Floors.map((row1, idx) => {
+                    const row2 = w2Floors[idx];
+                    const cm = row1.floor_above_bank_cm;
+                    const label = cm === 0 ? "เสมอริมตลิ่ง (+0 ซม.)" : `สูงกว่าริมตลิ่ง +${cm} ซม.`;
+                    return (
+                      <tr key={cm}>
+                        <th>{label}</th>
+                        <td>{formatFloorRange(row1)}</td>
+                        <td>{formatFloorRange(row2)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        <p className="subtle" style={{ marginTop: "14px" }}>
+          ตำแหน่งสถานีวัดน้ำคลองบางบัว: {meta.scope.station_location_note}
+        </p>
+      </section>
+    </article>
   );
 }

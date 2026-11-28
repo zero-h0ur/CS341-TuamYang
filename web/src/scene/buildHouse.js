@@ -36,16 +36,16 @@ export function buildHouse(scene) {
     opacity: 0.55,
   });
 
-  // 1. Dynamic foundation plinth (extends below local Y=0 so house never floats)
+  // 1. Dynamic foundation plinth (extends below slab1 so top is at local Y = -0.10, zero Z-fighting with slab1)
   const plinth = new THREE.Mesh(
-    new THREE.BoxGeometry(5.6, 1.4, 4.6),
+    new THREE.BoxGeometry(5.46, 1.3, 4.46),
     new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9 })
   );
-  plinth.position.set(0, -0.7, 0);
+  plinth.position.set(0, -0.75, 0);
   plinth.receiveShadow = true;
   houseGroup.add(plinth);
 
-  // Ground floor slab (top at local Y = 0.00 m)
+  // Ground floor slab (top at local Y = 0.00 m, bottom at -0.10 m)
   const slab1 = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.1, 4.5), floor1Mat);
   slab1.position.set(0, -0.05, 0);
   slab1.receiveShadow = true;
@@ -111,10 +111,10 @@ export function buildHouse(scene) {
 
   // 3. Interior Ground Floor Assets (each registered in assetTargets for DamageHighlighter)
 
-  // (a) Rug: local Y = 0.015 m (5-10 cm hypothetical threshold)
+  // (a) Rug: raised slightly (bottom at +0.003 m) to avoid coplanar floor contact
   const rugMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.95 });
   const rug = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.03, 1.5), rugMat);
-  rug.position.set(-0.2, 0.015, 0.2);
+  rug.position.set(-0.2, 0.018, 0.2);
   houseGroup.add(rug);
   assetTargets.rug = [rug];
 

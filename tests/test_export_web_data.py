@@ -18,6 +18,8 @@ class TestExportWebData(unittest.TestCase):
         cls.meta = json.loads(cls.paths["meta"].read_text(encoding="utf-8"))
         cls.station = json.loads(cls.paths["station"].read_text(encoding="utf-8"))
         cls.replay = json.loads(cls.paths["replay"].read_text(encoding="utf-8"))
+        cls.replay_w2 = json.loads(cls.paths["replay_w2"].read_text(encoding="utf-8"))
+        cls.comparison = json.loads(cls.paths["comparison"].read_text(encoding="utf-8"))
         cls.kmap = json.loads(cls.paths["khwaeng_map"].read_text(encoding="utf-8"))
         cls.fixtures = json.loads(cls.paths["dev_fixtures"].read_text(encoding="utf-8"))
 
@@ -32,11 +34,24 @@ class TestExportWebData(unittest.TestCase):
         self.assertEqual(self.meta["event_window"]["verified_first_utc"], "2026-09-23T17:00:00Z")
         self.assertEqual(self.meta["event_window"]["verified_last_utc"], "2026-09-26T16:00:00Z")
         self.assertEqual(self.meta["risk_tiers"], RISK_TIERS)
-        self.assertIn("สถานีตั้งอยู่ในแขวง", self.meta["scope"]["station_location_note"])
-        self.assertNotIn("3.25", self.meta["scope"]["station_location_note"])
+        self.assertIn("อยู่ติดแนวแขวงอนุสาวรีย์", self.meta["scope"]["station_location_note"])
+        self.assertIn("เสนานิคม", self.meta["scope"]["station_location_note"])
+        self.assertNotIn("อยู่ในแขวงอนุสาวรีย์", self.meta["scope"]["station_location_note"])
+        self.assertNotIn("คนละพายุ", self.meta["scope"]["window_comparison_note"])
+        self.assertEqual(len(self.meta["event_windows"]), 2)
 
-    def test_station_completeness_and_baseline_1_to_23_sep(self):
+    def test_station_completeness_road_sensors_and_baseline(self):
         self.assertEqual(self.station["api_station_id"], 1)
+        self.assertFalse(self.station["is_inside_khwaeng"])
+        self.assertEqual(self.station["boundary_distance_m"], 14)
+
+        codes = [s["sensor_code"] for s in self.station["road_sensors"]]
+        self.assertEqual(
+            codes,
+            ["FL.BKA.02", "FL.BKA.03", "FL.BKA.04", "FL.BKA.05", "FL.BKA.06", "FL.BKA.08"],
+        )
+        self.assertNotIn("TN.BKA.01", codes)
+
         comp = self.station["event_completeness"]
         self.assertEqual(comp["expected_10min_slots"], 432)
         self.assertEqual(comp["valid_10min_slots"], 421)
@@ -50,11 +65,24 @@ class TestExportWebData(unittest.TestCase):
         self.assertEqual(base["expected_slots"], 3312)
         self.assertAlmostEqual(base["freeboard_m"]["p50"], 1.047, places=3)
 
-    def test_full_72h_grid_separates_zero_reports_from_no_data(self):
+    def test_w1_72h_grid_rain_07_07_buckets_and_reconciliation(self):
         self.assertEqual(self.replay["total_hours"], 72)
         self.assertEqual(len(self.replay["timeline"]), 72)
         self.assertEqual(self.replay["hours_with_reports"] + self.replay["hours_zero_reports"], 72)
         self.assertEqual(self.replay["hours_zero_reports"], 24)
+
+        # Rain buckets must be aligned to 07:00-07:00 hydrological day
+        buckets = {b["bucket_date"]: b for b in self.replay["rain_buckets_07_07"]}
+        self.assertEqual(buckets["2026-09-23"]["start_index"], 0)
+        self.assertEqual(buckets["2026-09-23"]["end_index"], 6)
+        self.assertEqual(buckets["2026-09-24"]["start_index"], 7)
+        self.assertEqual(buckets["2026-09-24"]["end_index"], 30)
+        self.assertAlmostEqual(buckets["2026-09-24"]["rainfall_mm"], 1.4, places=1)
+        self.assertAlmostEqual(buckets["2026-09-25"]["rainfall_mm"], 230.2, places=1)
+
+        rec = self.replay["reconciliation"]
+        self.assertEqual(rec["overflow_flood"] + rec["non_overflow_flood"] + rec["no_telemetry_flood"], rec["total_flood"])
+        self.assertEqual(rec["total_flood"], 145)
 
         no_data_hours = [h for h in self.replay["timeline"] if h["data_status"] == "NO_DATA"]
         self.assertEqual(len(no_data_hours), 1)
@@ -62,41 +90,72 @@ class TestExportWebData(unittest.TestCase):
         self.assertEqual(no_data_hours[0]["hour"], 23)
         self.assertEqual(no_data_hours[0]["risk_tier"], "NO_TELEMETRY")
 
-        zero_rep_normal = [
-            h for h in self.replay["timeline"]
-            if h["total_reports"] == 0 and h["data_status"] == "NORMAL"
-        ]
-        self.assertEqual(len(zero_rep_normal), 24)
+    def test_w2_96h_grid_road_sensors_censored_and_oct3(self):
+        self.assertEqual(self.replay_w2["total_hours"], 96)
+        self.assertEqual(len(self.replay_w2["timeline"]), 96)
+        self.assertEqual(self.replay_w2["hours_road_10cm"], 79)
 
-    def test_tier_summary_has_enough_n_and_overflow_vs_non_overflow(self):
-        ts = self.replay["tier_summary"]
-        self.assertEqual(sum(v["hours_total"] for v in ts.values()), 72)
-        self.assertEqual(ts["CRITICAL_OVERFLOW"]["hours_total"], 40)
-        self.assertEqual(ts["CRITICAL_OVERFLOW"]["flood_reports"], 141)
-        self.assertEqual(ts["CRITICAL_OVERFLOW"]["total_reports"], 159)
-        self.assertTrue(ts["CRITICAL_OVERFLOW"]["has_enough_n"])
+        cmp_w2 = self.replay_w2["overflow_vs_non_overflow"]
+        self.assertEqual(cmp_w2["overflow"]["hours_total"], 42)
+        self.assertEqual(cmp_w2["overflow"]["flood_reports"], 36)
+        self.assertEqual(cmp_w2["overflow"]["total_reports"], 63)
+        self.assertAlmostEqual(cmp_w2["overflow"]["flood_ratio_pct"], 57.14, places=2)
+        self.assertEqual(cmp_w2["non_overflow"]["hours_total"], 54)
+        self.assertEqual(cmp_w2["non_overflow"]["flood_reports"], 52)
+        self.assertEqual(cmp_w2["non_overflow"]["total_reports"], 89)
+        self.assertAlmostEqual(cmp_w2["non_overflow"]["flood_ratio_pct"], 58.43, places=2)
 
-        # Low-n tiers must have has_enough_n == False
-        self.assertFalse(ts["HIGH_ALERT"]["has_enough_n"])
-        self.assertFalse(ts["WATCH"]["has_enough_n"])
-        self.assertFalse(ts["NORMAL"]["has_enough_n"])
+        oct3 = self.replay_w2["oct3_summary"]
+        self.assertTrue(oct3["canal_always_below_bank"])
+        self.assertEqual(oct3["road_10cm_hours"], 12)
+        self.assertEqual(oct3["closest_freeboard_cm_int"], 8)
 
-        cmp_box = self.replay["overflow_vs_non_overflow"]
-        self.assertEqual(cmp_box["overflow"]["hours_total"], 40)
-        self.assertEqual(cmp_box["non_overflow"]["hours_total"], 31)
-        self.assertEqual(cmp_box["non_overflow"]["flood_reports"], 2)
-        self.assertEqual(cmp_box["non_overflow"]["total_reports"], 15)
-        self.assertFalse(cmp_box["non_overflow"]["has_enough_n"])
-        self.assertEqual(cmp_box["excluded_no_telemetry_hours"], 1)
-        self.assertEqual(cmp_box["confounding_note"], "แยกผลของระดับน้ำออกจากผลของพายุไม่ได้")
+        # Censored road depth must always display >= 20 cm
+        for h in self.replay_w2["timeline"]:
+            if h["road_depth_censored"]:
+                self.assertEqual(h["max_road_depth_display"], "≥ 20 ซม.")
+            self.assertNotIn("TN.BKA.01", h["wet_sensor_codes"])
 
-    def test_peak_overflow_computed_dynamically_from_timeline(self):
-        peak = self.replay["peak_overflow_hour"]
-        valid = [h for h in self.replay["timeline"] if h["min_freeboard_m"] is not None]
-        expected_min_fb = min(h["min_freeboard_m"] for h in valid)
-        self.assertEqual(peak["min_freeboard_m"], expected_min_fb)
-        self.assertEqual(peak["dt"], "2026-09-26")
-        self.assertEqual(peak["hour"], 13)
+        # POPNIX impact summary (rate per hour, no '92%' / 'พลาด')
+        pi = self.replay_w2["popnix_impact_summary"]
+        self.assertEqual(pi["quadrants"]["road_only_below_bank"]["hours"], 37)
+        self.assertAlmostEqual(pi["quadrants"]["road_only_below_bank"]["flood_per_hour"], 1.2, places=1)
+        self.assertEqual(pi["quadrants"]["both_canal_and_road"]["hours"], 42)
+        self.assertAlmostEqual(pi["quadrants"]["both_canal_and_road"]["flood_per_hour"], 0.9, places=1)
+        self.assertEqual(pi["quadrants"]["neither"]["hours"], 17)
+        self.assertAlmostEqual(pi["quadrants"]["neither"]["flood_per_hour"], 0.4, places=1)
+        self.assertEqual(pi["censored_20cm_hours"], 59)
+        self.assertNotIn("92%", pi["headline_th"])
+        self.assertNotIn("พลาด", pi["headline_th"])
+
+        # Real TH100502 boundary polygon exported in khwaeng_map
+        self.assertGreater(len(self.kmap["boundary_polygon"]), 20)
+
+        # Canal-side hypothetical house floor thresholds exported in comparison
+        floors = self.comparison["home_summary_metrics"]["canal_house_thresholds"]
+        self.assertEqual(len(floors["sep24_26"]), 3)
+        self.assertEqual(len(floors["sep30_oct03"]), 3)
+
+    def test_comparison_no_combined_row_and_continuity_audit(self):
+        self.assertFalse(self.comparison["has_combined_row"])
+        self.assertEqual(len(self.comparison["windows"]), 2)
+        self.assertIn("คนละช่วงเวลา", self.comparison["diff_note_th"])
+        self.assertNotIn("คนละพายุ", self.comparison["diff_note_th"])
+
+        audit = self.comparison["continuity_audit"]
+        self.assertEqual(audit["hours_below_bank"], 0)
+        self.assertEqual(audit["hours_missing_data"], 1)
+        self.assertFalse(audit["is_strictly_continuous"])
+        self.assertEqual(audit["w2_opening_phrase"], "น้ำถึงริมตลิ่งอยู่แล้วตั้งแต่ต้นช่วง")
+        self.assertNotIn("ต่อเนื่อง", audit["w2_opening_phrase"])
+
+        hm = self.comparison["home_summary_metrics"]
+        self.assertEqual(hm["flood_total"], 145)
+        self.assertEqual(hm["overflow_hours"], 42)
+        self.assertEqual(hm["oct3_road_hours"], 12)
+        self.assertEqual(hm["n_below_w1"], 15)
+        self.assertAlmostEqual(hm["pct_over_w2"], 57.14, places=2)
+        self.assertAlmostEqual(hm["pct_below_w2"], 58.43, places=2)
 
     def test_dev_fixtures_clearly_tagged(self):
         self.assertTrue(self.fixtures["is_synthetic_test_fixture"])
