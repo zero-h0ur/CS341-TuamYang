@@ -9,13 +9,17 @@ responses (see fixture_note in each file). POPNIX data is public BMA data.
 
 import copy
 import json
+import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from src.storage import LocalStorageDriver  # noqa: E402
+from src.validation import pipeline  # noqa: E402
 from src.validation.rules import (FAIL, PASS, WARN, POPNIX_FRAME_N,  # noqa: E402
                                   validate_envelope, validate_popnix_rain,
                                   validate_popnix_roads)
@@ -192,23 +196,23 @@ class TestPopnixRainRules(unittest.TestCase):
     def test_old_measurement_is_stale(self):
         rep = check_rain(rain())
         self.assertIn("freshness", rules_with(rep, WARN))
-        self.assertEqual(rep["record_flags"]["575572"], ["STALE_RAIN"])
+        self.assertEqual(rep["record_flags"]["575572@2026-10-01 14:00"], ["STALE_RAIN"])
 
     def test_online_station_without_value_is_missing_not_zero(self):
         rep = check_rain(rain())
-        self.assertIn("ONLINE_NO_VALUE", rep["record_flags"]["2072"])
+        self.assertIn("ONLINE_NO_VALUE", rep["record_flags"]["2072@2026-10-01 14:00"])
         self.assertNotIn("rain_non_negative", rules_with(rep, FAIL))
 
     def test_duplicate_gauge_keeps_latest_copy(self):
         rep = check_rain(rain(RAIN_DUP))
         self.assertIn("no_duplicate_site", rules_with(rep, WARN))
-        self.assertEqual(rep["record_flags"]["528793"], ["DUPLICATE_SITE"])
-        self.assertEqual(rep["record_flags"]["528750"], ["DUPLICATE_SITE"])
-        self.assertNotIn("bma:RF.BKA.02", rep["record_flags"])
+        self.assertEqual(rep["record_flags"]["528793@2026-11-28 15:00"], ["DUPLICATE_SITE"])
+        self.assertEqual(rep["record_flags"]["528750@2026-11-28 15:00"], ["DUPLICATE_SITE"])
+        self.assertNotIn("bma:RF.BKA.02@2026-11-28 15:00", rep["record_flags"])
 
     def test_bangbua_station_1_is_not_flagged(self):
         rep = check_rain(rain())
-        self.assertNotIn("1", rep["record_flags"])
+        self.assertNotIn("1@2026-10-01 14:00", rep["record_flags"])
 
     def test_negative_rain_fails(self):
         env = rain()
@@ -220,7 +224,7 @@ class TestPopnixRainRules(unittest.TestCase):
         station(env, "1").update(r1h=12.0, r3h=4.0, r24h=20.0)
         rep = check_rain(env)
         self.assertIn("rain_accumulation_order", rules_with(rep, WARN))
-        self.assertIn("INCONSISTENT_ACCUMULATION", rep["record_flags"]["1"])
+        self.assertIn("INCONSISTENT_ACCUMULATION", rep["record_flags"]["1@2026-10-01 14:00"])
 
     def test_extreme_hourly_rain_warns(self):
         env = rain()
@@ -245,9 +249,102 @@ class TestPopnixRainRules(unittest.TestCase):
         self.assertIn("hours_covered", rules_with(rep, FAIL))
         self.assertIn("no_failed_hours", rules_with(rep, WARN))
 
+    def test_flags_are_per_hour_not_per_station(self):
+        env = rain()
+        late = copy.deepcopy(station(env, "575572"))
+        late.update(at_bkk="2026-10-01 15:00", measured_at="2026-10-01 15:00:00")
+        env["data"].append(late)
+        env["record_count"] = len(env["data"])
+        env["hours_requested"].append("2026-10-01 15:00")
+        flags = check_rain(env)["record_flags"]
+        self.assertIn("575572@2026-10-01 14:00", flags)
+        self.assertNotIn("575572@2026-10-01 15:00", flags)
+
     def test_dispatcher_routes_popnix_rain(self):
         rep = validate_envelope(rain(), water_stations=[], rain_stations=[])
         self.assertEqual(rep["data_type"], "popnix_rain")
+
+
+class TestPopnixPipeline(unittest.TestCase):
+    """Same steps as the state machine, on local storage in a temp dir."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="popnix-pipeline-")
+        self.storage = LocalStorageDriver(Path(self.tmp))
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def put(self, fixture, kind):
+        env = load(fixture)
+        key = f"incoming/popnix/dt={env['service_date_bkk']}/popnix_{kind}_{env['batch_id']}.json"
+        self.storage.save_json(key, env)
+        return key, env
+
+    def rows(self, res):
+        text = (Path(self.tmp) / res["trusted_key"]).read_text(encoding="utf-8")
+        return [json.loads(line) for line in text.split("\n") if line.strip()]
+
+    def test_check_parses_popnix_keys(self):
+        key, env = self.put(ROADS, "roads")
+        batch = pipeline.check_batch({"bucket": "local", "key": key}, self.storage)
+        self.assertEqual((batch["dataset"], batch["dt"], batch["batch_id"]),
+                         ("popnix_roads", "2026-10-03", env["batch_id"]))
+
+    def test_roads_published_as_sensor_by_10_min_rows(self):
+        key, _ = self.put(ROADS, "roads")
+        res = pipeline.run_local(key, base_dir=self.tmp)
+        self.assertEqual(res["final_state"], "Published")
+        self.assertEqual(res["trusted_key"], "trusted/popnix_roads/dt=2026-10-03/popnix_roads_2026-10-03.jsonl")
+        rows = self.rows(res)
+        self.assertEqual(len(rows), 9 * (POPNIX_FRAME_N - 1))   # 2 sensors have no frames
+        first = rows[0]
+        self.assertEqual(first["ts_bkk"], "2026-10-03T00:00:00+07:00")
+        self.assertEqual(rows[POPNIX_FRAME_N - 2]["ts_bkk"], "2026-10-03T23:50:00+07:00")
+
+    def test_excluded_sensors_are_kept_but_not_usable(self):
+        key, _ = self.put(ROADS, "roads")
+        rows = self.rows(pipeline.run_local(key, base_dir=self.tmp))
+        usable = {r["code"]: r["usable"] for r in rows}
+        self.assertFalse(usable["FL.SLG.01"])
+        self.assertFalse(usable["FL.WTL.08"])
+        self.assertTrue(usable["FL.LKB.10"])          # flat 20 is censored water, still usable
+        self.assertTrue(usable["FL.BKA.05"])
+        censored = [r for r in rows if r["code"] == "FL.LKB.10"]
+        self.assertTrue(all(r["depth_censored"] for r in censored))
+
+    def test_null_depth_stays_null_in_trusted(self):
+        env = load(ROADS)
+        sensor(env, "FL.BKA.05")["values"][10] = None
+        key = f"incoming/popnix/dt=2026-10-03/popnix_roads_{env['batch_id']}.json"
+        self.storage.save_json(key, env)
+        rows = self.rows(pipeline.run_local(key, base_dir=self.tmp))
+        bka05 = [r for r in rows if r["code"] == "FL.BKA.05"]
+        self.assertIsNone(bka05[9]["depth_cm"])
+        self.assertFalse(bka05[9]["depth_censored"])
+
+    def test_rain_duplicates_are_kept_but_not_usable(self):
+        key, _ = self.put(RAIN_DUP, "rain")
+        res = pipeline.run_local(key, base_dir=self.tmp)
+        self.assertEqual(res["final_state"], "Published")
+        usable = {r["code"]: r["usable"] for r in self.rows(res)}
+        self.assertFalse(usable["528793"])
+        self.assertTrue(usable["bma:RF.BKA.02"])
+        self.assertTrue(usable["1"])
+
+    def test_replay_is_skipped(self):
+        key, _ = self.put(RAIN, "rain")
+        self.assertEqual(pipeline.run_local(key, base_dir=self.tmp)["final_state"], "Published")
+        self.assertEqual(pipeline.run_local(key, base_dir=self.tmp)["final_state"], "Skipped")
+
+    def test_rain_file_named_as_roads_is_quarantined(self):
+        env = load(RAIN)
+        key = "incoming/popnix/dt=2026-10-01/popnix_roads_pn-ro-20261001-d4e5f6.json"
+        self.storage.save_json(key, env)
+        res = pipeline.run_local(key, base_dir=self.tmp)
+        self.assertEqual(res["final_state"], "BatchQuarantined")
+        self.assertIn("key_matches_data_type", res["failures"])
+        self.assertTrue((Path(self.tmp) / res["quarantine_key"]).exists())
 
 
 if __name__ == "__main__":
