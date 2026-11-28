@@ -1,243 +1,106 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Waves } from "lucide-react";
 import { loadStaticBundle } from "./services/dataLoader.js";
-import { DATA_STATUSES, resolveDataStatus } from "./domain/dataStatus.js";
-import { classifyTierFromMeta } from "./domain/riskEvaluator.js";
-import { evaluateHypotheticalHouse } from "./domain/damageModel.js";
-import StatusBanner from "./components/StatusBanner.jsx";
+import { HomePage, ReplayPage } from "./StoryPages.jsx";
 import EvidencePanel from "./components/EvidencePanel.jsx";
-import ReplayChart from "./components/ReplayChart.jsx";
-import House3DViewport from "./components/House3DViewport.jsx";
-import SimulationControls from "./components/SimulationControls.jsx";
-import MiniContextMap from "./components/MiniContextMap.jsx";
+
+const SimulationPage = lazy(() => import("./SimulationPage.jsx"));
+
+const pages = [
+  { id: "home", label: "ภาพรวม", href: "#/" },
+  { id: "replay", label: "เหตุการณ์ย้อนหลัง", href: "#/replay" },
+  { id: "analysis", label: "ผลวิเคราะห์", href: "#/analysis" },
+  { id: "simulate", label: "ทดลองบ้าน 3D", href: "#/simulate" },
+];
+
+function readRoute() {
+  const [path, hour] = window.location.hash.slice(1).split("?");
+  const page = pages.find((item) => item.href === "#" + path);
+  const index = new URLSearchParams(hour).get("hour");
+  return { page: page || pages[0], hour: index !== null && /^\d+$/.test(index) ? Number(index) : null };
+}
 
 export default function App() {
+  const [route, setRoute] = useState(readRoute);
   const [bundle, setBundle] = useState(null);
-  const [error, setError] = useState(null);
-
-  // App state: Replay (default) | What-If | Dev Fixture (dev-only)
-  const [appMode, setAppMode] = useState("replay");
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
-
-  // What-If & hypothetical house parameters
-  const [whatIfFreeboardCm, setWhatIfFreeboardCm] = useState(20);
-  const [floorAboveBankCm, setFloorAboveBankCm] = useState(20);
-  const [rainVisualMmHr, setRainVisualMmHr] = useState(0);
-
-  // Dev-only synthetic fixture state
-  const [activeFixture, setActiveFixture] = useState(null);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const mainRef = useRef(null);
 
   useEffect(() => {
-    loadStaticBundle()
-      .then((data) => {
-        setBundle(data);
-        const peakIdx = data.replay?.peak_overflow_hour?.index ?? 0;
-        setSelectedIndex(peakIdx);
-        const peakFb = data.replay?.peak_overflow_hour?.min_freeboard_cm ?? 0;
-        setWhatIfFreeboardCm(peakFb);
-      })
-      .catch((err) => setError(err?.message || "โหลดข้อมูลล้มเหลว"));
+    function navigate() {
+      setRoute(readRoute());
+      window.scrollTo(0, 0);
+      mainRef.current?.focus({ preventScroll: true });
+    }
+
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
   }, []);
 
-  // Playback timer for Replay scrubber
   useEffect(() => {
-    if (!isPlaying || !bundle) return undefined;
-    const total = bundle.replay.timeline.length;
-    const timer = setInterval(() => {
-      setSelectedIndex((prev) => {
-        if (prev >= total - 1) {
-          setIsPlaying(false);
-          return prev;
-        }
-        return prev + 1;
-      });
-    }, 450);
-    return () => clearInterval(timer);
-  }, [isPlaying, bundle]);
+    document.title = route.page.label + " | ท่วมยัง";
+  }, [route.page]);
 
-  const currentHour = bundle?.replay?.timeline?.[selectedIndex] || null;
-
-  // Derive active data status, freeboard, risk tier, and hypothetical house state
-  const derived = useMemo(() => {
-    if (!bundle) return null;
-
-    if (import.meta.env.DEV && activeFixture) {
-      const ds = activeFixture.data_status;
-      const tier = classifyTierFromMeta(null, bundle.meta.risk_tiers, ds);
-      const houseEval = evaluateHypotheticalHouse({
-        freeboardCm: null,
-        floorAboveBankCm,
-        dataStatus: ds,
-      });
-      return {
-        effectiveMode: "dev_fixture",
-        dataStatus: ds,
-        activeFreeboardCm: null,
-        activeTier: tier,
-        houseEval,
-      };
-    }
-
-    if (appMode === "whatif") {
-      const ds = DATA_STATUSES.NORMAL;
-      const tier = classifyTierFromMeta(whatIfFreeboardCm, bundle.meta.risk_tiers, ds);
-      const houseEval = evaluateHypotheticalHouse({
-        freeboardCm: whatIfFreeboardCm,
-        floorAboveBankCm,
-        dataStatus: ds,
-      });
-      return {
-        effectiveMode: "whatif",
-        dataStatus: ds,
-        activeFreeboardCm: whatIfFreeboardCm,
-        activeTier: tier,
-        houseEval,
-      };
-    }
-
-    // Replay mode (real 72-hour Bangkok grid)
-    const ds = resolveDataStatus({
-      usableForFreeboard: bundle.station.usable_for_freeboard,
-      minFreeboardM: currentHour?.min_freeboard_m,
-      explicitStatus: currentHour?.data_status,
-    });
-    const fbCm = currentHour?.min_freeboard_cm ?? null;
-    const tier = classifyTierFromMeta(fbCm, bundle.meta.risk_tiers, ds);
-    const houseEval = evaluateHypotheticalHouse({
-      freeboardCm: fbCm,
-      floorAboveBankCm,
-      dataStatus: ds,
-    });
-
-    return {
-      effectiveMode: "replay",
-      dataStatus: ds,
-      activeFreeboardCm: fbCm,
-      activeTier: tier,
-      houseEval,
-    };
-  }, [bundle, appMode, currentHour, whatIfFreeboardCm, floorAboveBankCm, activeFixture]);
-
-  if (error) {
-    return (
-      <div className="state-screen">
-        <h1>ไม่สามารถโหลดข้อมูลเหตุการณ์ได้</h1>
-        <p>{error}</p>
-      </div>
+  useEffect(() => {
+    let active = true;
+    loadStaticBundle().then(
+      (data) => { if (active) setBundle(data); },
+      () => { if (active) setError(true); },
     );
-  }
+    return () => { active = false; };
+  }, [attempt]);
 
-  if (!bundle || !derived) {
-    return (
-      <div className="state-screen">
-        <p>กำลังโหลดข้อมูลเหตุการณ์แขวงอนุสาวรีย์ (24–26 ก.ย. 2569)...</p>
-      </div>
-    );
-  }
-
-  function handleSelectIndex(idx) {
-    setActiveFixture(null);
-    setAppMode("replay");
-    setSelectedIndex(idx);
-    const hr = bundle.replay.timeline[idx];
-    if (hr && hr.min_freeboard_cm !== null) {
-      setWhatIfFreeboardCm(hr.min_freeboard_cm);
-    }
-  }
-
-  function handleChangeFreeboard(val) {
-    setIsPlaying(false);
-    setActiveFixture(null);
-    setAppMode("whatif");
-    setWhatIfFreeboardCm(val);
-  }
-
-  function handleSelectDevFixture(fx) {
-    setIsPlaying(false);
-    setActiveFixture(fx);
-    if (!fx) {
-      setAppMode("replay");
-    }
-  }
+  const page = route.page.id;
 
   return (
-    <div className="app-shell">
-      <StatusBanner
-        meta={bundle.meta}
-        appMode={derived.effectiveMode}
-        dataStatus={derived.dataStatus}
-        activeFixture={activeFixture}
-        devFixtures={bundle.devFixtures}
-        onSelectDevFixture={handleSelectDevFixture}
-      />
-
-      <main className="main-grid">
-        {/* Left/Primary Column: Replay Chart + Evidence Panel (Core) + Mini Map */}
-        <div className="col-primary">
-          <ReplayChart
-            replay={bundle.replay}
-            selectedIndex={selectedIndex}
-            onSelectIndex={handleSelectIndex}
-            isPlaying={isPlaying}
-            onTogglePlay={() => {
-              setActiveFixture(null);
-              setAppMode("replay");
-              setIsPlaying((p) => !p);
-            }}
-            onResetReplay={() => {
-              setIsPlaying(false);
-              handleSelectIndex(0);
-            }}
-            appMode={derived.effectiveMode}
-          />
-
-          <EvidencePanel
-            meta={bundle.meta}
-            station={bundle.station}
-            replay={bundle.replay}
-            currentHour={currentHour}
-            activeTier={derived.activeTier}
-            activeFreeboardCm={derived.activeFreeboardCm}
-            dataStatus={derived.dataStatus}
-            appMode={derived.effectiveMode}
-          />
-
-          <MiniContextMap khwaengMap={bundle.khwaengMap} activeTier={derived.activeTier} />
+    <div className="site">
+      <a className="skip-link" href="#main-content" onClick={(event) => {
+        event.preventDefault();
+        mainRef.current?.focus();
+      }}>ข้ามไปยังเนื้อหา</a>
+      <header className="site-header">
+        <div className="site-width site-header-inner">
+          <a className="brand" href="#/" aria-label="ท่วมยัง หน้าแรก">
+            <span className="brand-mark"><Waves aria-hidden="true" size={21} strokeWidth={1.7} /></span>
+            <strong>ท่วมยัง</strong>
+          </a>
+          <nav className="site-nav" aria-label="เมนูหลัก">
+            {pages.map((item) => (
+              <a key={item.id} href={item.href} aria-current={page === item.id ? "page" : undefined}>
+                {item.label}
+              </a>
+            ))}
+          </nav>
         </div>
-
-        {/* Right Column: 3D Hypothetical House + Simulation Controls */}
-        <div className="col-secondary">
-          <House3DViewport
-            freeboardCm={derived.activeFreeboardCm}
-            floorAboveBankCm={floorAboveBankCm}
-            rainVisualMmHr={rainVisualMmHr}
-            houseEval={derived.houseEval}
-            dataStatus={derived.dataStatus}
-            activeFixture={activeFixture}
-          />
-
-          <SimulationControls
-            appMode={derived.effectiveMode}
-            onEnterWhatIf={() => {
-              setIsPlaying(false);
-              setActiveFixture(null);
-              setAppMode("whatif");
-            }}
-            onReturnReplay={() => {
-              setActiveFixture(null);
-              setAppMode("replay");
-            }}
-            freeboardCm={derived.activeFreeboardCm}
-            onChangeFreeboard={handleChangeFreeboard}
-            floorAboveBankCm={floorAboveBankCm}
-            onChangeFloorAboveBank={setFloorAboveBankCm}
-            rainVisualMmHr={rainVisualMmHr}
-            onChangeRainVisual={setRainVisualMmHr}
-            houseEval={derived.houseEval}
-            peakOverflowCm={bundle.replay.peak_overflow_hour.min_freeboard_cm}
-          />
-        </div>
+      </header>
+      <main className="site-width main-content" id="main-content" tabIndex={-1} ref={mainRef}>
+        {error ? (
+          <section className="page-state">
+            <h1>เปิดข้อมูลเหตุการณ์ไม่ได้</h1>
+            <p>ลองโหลดข้อมูลอีกครั้ง</p>
+            <button className="button button-primary" type="button" onClick={() => {
+              setError(false);
+              setAttempt((count) => count + 1);
+            }}>โหลดข้อมูลอีกครั้ง</button>
+          </section>
+        ) : !bundle ? (
+          <p className="page-state" role="status">กำลังโหลดข้อมูลเหตุการณ์…</p>
+        ) : (
+          <Suspense fallback={<p className="page-state" role="status">กำลังโหลดบ้านตัวอย่าง…</p>}>
+            {page === "home" && <HomePage bundle={bundle} />}
+            {page === "replay" && <ReplayPage key={route.hour} bundle={bundle} initialHour={route.hour} />}
+            {page === "analysis" && <EvidencePanel bundle={bundle} />}
+            {page === "simulate" && <SimulationPage key={route.hour} bundle={bundle} sourceHour={route.hour} />}
+          </Suspense>
+        )}
       </main>
+      <footer className="site-footer">
+        <div className="site-width footer-inner">
+          <span>โครงการ CS341 · ข้อมูลจาก ThaiWater และ Traffy Fondue</span>
+          <span>ข้อมูลย้อนหลังเพื่อการศึกษา · โปรดอ้างอิงประกาศทางการสำหรับสถานการณ์ปัจจุบัน</span>
+        </div>
+      </footer>
     </div>
   );
 }
