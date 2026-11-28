@@ -1,18 +1,23 @@
 -- ==============================================================================
--- CS341 TuamYang: Athena Spatial Join (ST_Contains) for Traffy Fondue Reports
--- Issue #3: [Reference + Spatial join] ขอบเขตแขวง และการจับคู่แขวง ↔ สถานี
+-- CS341 TuamYang: Athena Spatial Join (ST_Contains) for Traffy & POPNIX Sensors
+-- Issues #3 & #23: [Reference + Spatial join] ขอบเขตแขวง และการจับ Traffy/sensor เข้ากับแขวง
 -- Owner: นายภูรินทร์ แก้วพ่วงเสก (PhurinKaewpuangsek)
 --
+-- Production S3 Data Bucket (ap-southeast-1):
+--   s3://tuamyang-prod-data-287785301136/
+--
 -- Purpose:
---   1. Define Glue / Athena External Tables for `reference.khwaeng_boundaries`
---      (Royal Thai Survey Department ADM3 polygons in WKT format via HDX) and
---      `reference.khwaeng_station_mapping` (ward <-> water & rain station mapping).
+--   1. Define Glue / Athena External Tables for:
+--      - `reference.khwaeng_boundaries` (RTSD ADM3 polygons in WKT format via HDX)
+--      - `reference.khwaeng_station_mapping` (ward <-> water & rain station mapping)
+--      - `reference.popnix_sensor_khwaeng` (248 POPNIX road/tunnel sensors -> khwaeng)
 --   2. Assign an official Bangkok khwaeng (subdistrict) and khet (district) to each
 --      Traffy Fondue report in `trusted.traffy` from its `(longitude, latitude)`
 --      coordinates using Athena's Geospatial engine (`ST_Contains`, `ST_GeometryFromText`,
---      `ST_Point`), falling back to address regex extraction only when coordinates
---      fall on a river/boundary edge.
---   3. Measure spatial join success rate (% of Traffy reports joined to a khwaeng).
+--      `ST_Point`), falling back to address regex extraction ONLY when coordinates
+--      are missing (`NULL`).
+--   3. Measure spatial join success rate (% of Traffy reports joined to a khwaeng)
+--      comparing coordinate PIP vs. address text extraction.
 -- ==============================================================================
 
 CREATE DATABASE IF NOT EXISTS reference;
@@ -43,7 +48,7 @@ WITH SERDEPROPERTIES (
     'escapeChar' = '\\'
 )
 STORED AS TEXTFILE
-LOCATION 's3://cs341-tuamyang-data/reference/khwaeng_boundaries/'
+LOCATION 's3://tuamyang-prod-data-287785301136/reference/khwaeng_boundaries/'
 TBLPROPERTIES ('skip.header.line.count' = '1');
 
 
@@ -91,17 +96,51 @@ WITH SERDEPROPERTIES (
     'escapeChar' = '\\'
 )
 STORED AS TEXTFILE
-LOCATION 's3://cs341-tuamyang-data/reference/khwaeng_station_mapping/'
+LOCATION 's3://tuamyang-prod-data-287785301136/reference/khwaeng_station_mapping/'
 TBLPROPERTIES ('skip.header.line.count' = '1');
 
 
 -- ------------------------------------------------------------------------------
--- 3. Spatial Join Query (`ST_Contains`): Assign Khwaeng to Each Traffy Report
+-- 3. Reference Table: POPNIX 248 Road & Tunnel Sensors <-> Khwaeng Mapping
+-- Source file: reference/popnix_sensor_khwaeng.csv (Issue #23)
+-- ------------------------------------------------------------------------------
+CREATE EXTERNAL TABLE IF NOT EXISTS reference.popnix_sensor_khwaeng (
+    sensor_code STRING COMMENT 'POPNIX sensor code (e.g. FL.BKA.02, TN.BKA.01)',
+    sensor_type STRING COMMENT 'road (FL.*) or tunnel (TN.*)',
+    name STRING COMMENT 'Sensor location name in Thai',
+    road STRING COMMENT 'Road name in Thai',
+    lat DOUBLE COMMENT 'Sensor latitude (WGS84)',
+    lng DOUBLE COMMENT 'Sensor longitude (WGS84)',
+    source_district STRING COMMENT 'District label reported by POPNIX metadata',
+    khwaeng_code STRING COMMENT 'Matched RTSD ADM3 P-code (TH10xxxx) via ST_Contains',
+    khwaeng STRING COMMENT 'Matched subdistrict (khwaeng) name in Thai',
+    khwaeng_en STRING COMMENT 'Matched subdistrict (khwaeng) name in English',
+    khet STRING COMMENT 'Matched district (khet) name in Thai',
+    khet_code STRING COMMENT 'Matched RTSD ADM2 P-code (TH10xx)',
+    khet_en STRING COMMENT 'Matched district (khet) name in English',
+    district_matches_source BOOLEAN COMMENT 'True when POPNIX source_district matches PIP khet',
+    boundary_dist_km DOUBLE COMMENT 'Distance from sensor point to matched khwaeng polygon (0.0 when inside)'
+)
+COMMENT 'Point-in-polygon mapping of all 248 POPNIX road/tunnel sensors to Bangkok khwaengs'
+ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
+WITH SERDEPROPERTIES (
+    'separatorChar' = ',',
+    'quoteChar' = '"',
+    'escapeChar' = '\\'
+)
+STORED AS TEXTFILE
+LOCATION 's3://tuamyang-prod-data-287785301136/reference/popnix_sensor_khwaeng/'
+TBLPROPERTIES ('skip.header.line.count' = '1');
+
+
+-- ------------------------------------------------------------------------------
+-- 4. Spatial Join Query (`ST_Contains`): Assign Khwaeng to Each Traffy Report
 -- Note:
 --   - Athena / Trino geospatial functions use (longitude, latitude) coordinate order:
 --     `ST_Point(t.longitude, t.latitude)` and `ST_GeometryFromText(b.wkt)`.
---   - Preserves all reports in `trusted.traffy` (full Q2 denominator: flood,
---     non_flood, and uncertain) via LEFT JOIN.
+--   - Valid coordinates outside Bangkok polygons remain UNMATCHED rather than
+--     falling back to address text; address fallback is used only when coordinates
+--     are NULL.
 -- ------------------------------------------------------------------------------
 WITH traffy_dedup AS (
     SELECT
@@ -146,19 +185,25 @@ traffy_spatial_joined AS (
         t.flood_classification,
         t.is_flood_report,
         w.khwaeng_code,
-        coalesce(
-            w.khwaeng,
-            nullif(regexp_extract(t.address, 'แขวง([^\s,]+)', 1), ''),
-            'ไม่ระบุ'
-        ) AS khwaeng,
-        coalesce(
-            w.khet,
-            nullif(regexp_extract(t.address, 'เขต([^\s,]+)', 1), ''),
-            'ไม่ระบุ'
-        ) AS khet,
+        CASE
+            WHEN w.khwaeng_code IS NOT NULL THEN w.khwaeng
+            WHEN (t.longitude IS NULL OR t.latitude IS NULL)
+                 AND nullif(regexp_extract(t.address, 'แขวง\s*([^\s,]+)', 1), '') IS NOT NULL
+                THEN regexp_extract(t.address, 'แขวง\s*([^\s,]+)', 1)
+            ELSE 'ไม่ระบุ'
+        END AS khwaeng,
+        CASE
+            WHEN w.khwaeng_code IS NOT NULL THEN w.khet
+            WHEN (t.longitude IS NULL OR t.latitude IS NULL)
+                 AND nullif(regexp_extract(t.address, 'เขต\s*([^\s,]+)', 1), '') IS NOT NULL
+                THEN regexp_extract(t.address, 'เขต\s*([^\s,]+)', 1)
+            ELSE 'ไม่ระบุ'
+        END AS khet,
         CASE
             WHEN w.khwaeng_code IS NOT NULL THEN 'ST_CONTAINS'
-            WHEN nullif(regexp_extract(t.address, 'แขวง([^\s,]+)', 1), '') IS NOT NULL THEN 'ADDRESS_FALLBACK'
+            WHEN (t.longitude IS NULL OR t.latitude IS NULL)
+                 AND nullif(regexp_extract(t.address, 'แขวง\s*([^\s,]+)', 1), '') IS NOT NULL
+                THEN 'ADDRESS_FALLBACK'
             ELSE 'UNMATCHED'
         END AS spatial_join_method
     FROM traffy_dedup t
@@ -195,7 +240,7 @@ LEFT JOIN reference.khwaeng_station_mapping m
 
 
 -- ------------------------------------------------------------------------------
--- 4. Spatial Join Coverage Audit Query (% of Traffy Reports Joined to a Khwaeng)
+-- 5. Spatial Join Coverage Audit Query (% of Traffy Reports Joined to a Khwaeng)
 -- ------------------------------------------------------------------------------
 /*
 WITH traffy_dedup AS (

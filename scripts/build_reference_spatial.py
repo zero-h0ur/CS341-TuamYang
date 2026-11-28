@@ -17,7 +17,9 @@ Tasks implemented:
 """
 
 import argparse
+import concurrent.futures
 import csv
+import hashlib
 import json
 import math
 import re
@@ -25,13 +27,30 @@ import struct
 import sys
 import urllib.request
 import zlib
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.popnix_client import PopnixClient  # noqa: E402
+from src.spatial import (  # noqa: E402
+    KhwaengSpatialIndex,
+    extract_address_khwaeng_khet,
+    geojson_geometry_to_wkt,
+    haversine_km,
+    parse_wkt_polygons,
+    point_in_single_polygon as _point_in_single_polygon,
+    point_in_wkt,
+    point_to_polygons_distance_km as _point_to_polygons_distance_km,
+    point_to_wkt_distance_km,
+)
+from src.traffy_client import TraffyClient  # noqa: E402
+from src.traffy_filter import classify_flood  # noqa: E402
+
+BKK = timezone(timedelta(hours=7))
 
 HDX_PACKAGE_API_URL = "https://data.humdata.org/api/3/action/package_show?id=cod-ab-tha"
 HDX_DATASET_PAGE_URL = "https://data.humdata.org/dataset/cod-ab-tha"
@@ -43,174 +62,6 @@ HDX_LICENSE = "Creative Commons Attribution for Intergovernmental Organisations 
 HDX_SOURCE_ORG = "Royal Thai Survey Department (RTSD) via OCHA Regional Office for Asia and the Pacific (HDX)"
 
 DEFAULT_RADIUS_KM = 1.0
-
-
-def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    """Calculate great-circle distance between two WGS84 coordinates in kilometers."""
-    r = 6371.0
-    dlat = math.radians(lat2 - lat1)
-    dlon = math.radians(lon2 - lon1)
-    a = (
-        math.sin(dlat / 2.0) ** 2
-        + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2.0) ** 2
-    )
-    c = 2.0 * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
-    return r * c
-
-
-def _format_ring_wkt(ring: List[List[float]]) -> str:
-    coords_str = ", ".join(f"{pt[0]} {pt[1]}" for pt in ring)
-    return f"({coords_str})"
-
-
-def geojson_geometry_to_wkt(geometry: Dict[str, Any]) -> str:
-    """Convert a GeoJSON Polygon or MultiPolygon geometry dictionary to OGC WKT string."""
-    gtype = geometry.get("type")
-    coords = geometry.get("coordinates", [])
-    if gtype == "Polygon":
-        rings_str = ", ".join(_format_ring_wkt(ring) for ring in coords)
-        return f"POLYGON ({rings_str})"
-    elif gtype == "MultiPolygon":
-        polys_str = ", ".join(
-            "(" + ", ".join(_format_ring_wkt(ring) for ring in poly) + ")"
-            for poly in coords
-        )
-        return f"MULTIPOLYGON ({polys_str})"
-    else:
-        raise ValueError(f"Unsupported GeoJSON geometry type for WKT conversion: {gtype}")
-
-
-def parse_wkt_polygons(wkt: str) -> List[List[List[Tuple[float, float]]]]:
-    """
-    Parse a WKT POLYGON or MULTIPOLYGON string into a list of polygons,
-    where each polygon is a list of rings, and each ring is a list of (lon, lat) tuples.
-    Raises ValueError if WKT is malformed.
-    """
-    text = (wkt or "").strip()
-    if text.upper().startswith("POLYGON"):
-        body = text[len("POLYGON"):].strip()
-        if not (body.startswith("((") and body.endswith("))")):
-            raise ValueError("Malformed POLYGON WKT")
-        inner = body[1:-1].strip()
-        rings = _parse_wkt_rings(inner)
-        return [rings]
-    elif text.upper().startswith("MULTIPOLYGON"):
-        body = text[len("MULTIPOLYGON"):].strip()
-        if not (body.startswith("(((") and body.endswith(")))")):
-            raise ValueError("Malformed MULTIPOLYGON WKT")
-        inner = body[1:-1].strip()
-        # Split top-level polygons separated by )), ((
-        poly_chunks = re.split(r"\)\s*\)\s*,\s*\(\s*\(", inner)
-        polygons: List[List[List[Tuple[float, float]]]] = []
-        for idx, chunk in enumerate(poly_chunks):
-            c = chunk.strip()
-            if not c.startswith("(("):
-                c = "((" + c.lstrip("(")
-            if not c.endswith("))"):
-                c = c.rstrip(")") + "))"
-            polygons.append(_parse_wkt_rings(c[1:-1].strip()))
-        return polygons
-    else:
-        raise ValueError(f"WKT must start with POLYGON or MULTIPOLYGON: {text[:40]}")
-
-
-def _parse_wkt_rings(rings_body: str) -> List[List[Tuple[float, float]]]:
-    ring_matches = re.findall(r"\(([^()]+)\)", rings_body)
-    if not ring_matches:
-        raise ValueError("No coordinate rings found in WKT")
-    rings: List[List[Tuple[float, float]]] = []
-    for rm in ring_matches:
-        pts: List[Tuple[float, float]] = []
-        for pair in rm.split(","):
-            parts = pair.strip().split()
-            if len(parts) < 2:
-                raise ValueError(f"Invalid coordinate pair in WKT: {pair!r}")
-            lon = float(parts[0])
-            lat = float(parts[1])
-            pts.append((lon, lat))
-        if len(pts) < 4:
-            raise ValueError("WKT linear ring must have at least 4 points")
-        rings.append(pts)
-    return rings
-
-
-def _point_in_ring(lon: float, lat: float, ring: List[Tuple[float, float]]) -> bool:
-    """Ray-casting point-in-ring test (inclusive of boundary segments)."""
-    inside = False
-    n = len(ring)
-    j = n - 1
-    for i in range(n):
-        xi, yi = ring[i][0], ring[i][1]
-        xj, yj = ring[j][0], ring[j][1]
-        # Check exact vertex coincidence
-        if abs(lon - xi) < 1e-12 and abs(lat - yi) < 1e-12:
-            return True
-        intersect = ((yi > lat) != (yj > lat)) and (
-            lon < (xj - xi) * (lat - yi) / (yj - yi + 1e-15) + xi
-        )
-        if intersect:
-            inside = not inside
-        j = i
-    return inside
-
-
-def _point_in_single_polygon(lon: float, lat: float, rings: List[List[Tuple[float, float]]]) -> bool:
-    if not rings:
-        return False
-    if not _point_in_ring(lon, lat, rings[0]):
-        return False
-    for hole in rings[1:]:
-        if _point_in_ring(lon, lat, hole):
-            return False
-    return True
-
-
-def point_in_wkt(lat: float, lon: float, wkt: str) -> bool:
-    """Return True if (lat, lon) lies inside the WKT POLYGON / MULTIPOLYGON."""
-    polygons = parse_wkt_polygons(wkt)
-    return any(_point_in_single_polygon(lon, lat, poly) for poly in polygons)
-
-
-def _point_to_segment_dist_km(
-    px: float, py: float, x1: float, y1: float, x2: float, y2: float
-) -> float:
-    """Minimum distance in km from point (lon=px, lat=py) to segment (x1,y1)-(x2,y2)."""
-    cos_lat = math.cos(math.radians(py))
-    dx = (x2 - x1) * cos_lat
-    dy = y2 - y1
-    if dx == 0.0 and dy == 0.0:
-        return haversine_km(py, px, y1, x1)
-    t = ((px - x1) * cos_lat * dx + (py - y1) * dy) / (dx * dx + dy * dy)
-    t = max(0.0, min(1.0, t))
-    proj_lon = x1 + t * (x2 - x1)
-    proj_lat = y1 + t * (y2 - y1)
-    return haversine_km(py, px, proj_lat, proj_lon)
-
-
-def _point_to_polygons_distance_km(
-    lat: float, lon: float, polygons: List[List[List[Tuple[float, float]]]]
-) -> float:
-    if any(_point_in_single_polygon(lon, lat, poly) for poly in polygons):
-        return 0.0
-    min_d = float("inf")
-    for poly in polygons:
-        for ring in poly:
-            for i in range(len(ring) - 1):
-                d = _point_to_segment_dist_km(
-                    lon, lat, ring[i][0], ring[i][1], ring[i + 1][0], ring[i + 1][1]
-                )
-                if d < min_d:
-                    min_d = d
-    return min_d
-
-
-def point_to_wkt_distance_km(lat: float, lon: float, wkt: str) -> float:
-    """
-    Return minimum distance in kilometers from (lat, lon) to a WKT polygon.
-    Returns 0.0 if the point is inside the polygon.
-    """
-    polygons = parse_wkt_polygons(wkt)
-    return _point_to_polygons_distance_km(lat, lon, polygons)
 
 
 def fetch_bangkok_wards_from_hdx(
@@ -570,6 +421,292 @@ def evaluate_traffy_spatial_join_coverage(
     }
 
 
+def _normalize_district_name(raw_district: Any) -> str:
+    text = re.sub(r"\s+", "", str(raw_district or ""))
+    return re.sub(r"^เขต", "", text)
+
+
+def build_popnix_sensor_khwaeng(
+    spatial_index: KhwaengSpatialIndex,
+    roads: List[Dict[str, Any]],
+) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
+    """Map POPNIX road/tunnel sensors to Bangkok khwaeng/khet via point-in-polygon (Issue #23)."""
+    rows: List[Dict[str, Any]] = []
+    pip_matched = 0
+    unmatched_codes: List[str] = []
+    mismatches: List[Dict[str, Any]] = []
+
+    for r in sorted(roads, key=lambda item: str(item.get("code") or "")):
+        code = str(r["code"]).strip()
+        sensor_type = "tunnel" if code.upper().startswith("TN.") else "road"
+        lat = float(r["lat"])
+        lng = float(r["lng"])
+        src_district = _normalize_district_name(r.get("district"))
+
+        hit = spatial_index.lookup_khwaeng(lat, lng)
+        if hit is not None:
+            pip_matched += 1
+            ward = hit
+            boundary_dist_km = 0.0
+        else:
+            unmatched_codes.append(code)
+            ward, boundary_dist_km = spatial_index.nearest_khwaeng(lat, lng)
+
+        district_matches = bool(src_district and src_district == ward["khet"])
+        row = {
+            "sensor_code": code,
+            "sensor_type": sensor_type,
+            "name": str(r.get("name") or "").strip(),
+            "road": str(r.get("road") or "").strip(),
+            "lat": round(lat, 6),
+            "lng": round(lng, 6),
+            "source_district": src_district,
+            "khwaeng_code": ward["khwaeng_code"],
+            "khwaeng": ward["khwaeng"],
+            "khwaeng_en": ward["name_en"],
+            "khet": ward["khet"],
+            "khet_code": ward["khet_code"],
+            "khet_en": ward["khet_en"],
+            "district_matches_source": district_matches,
+            "boundary_dist_km": round(boundary_dist_km, 6),
+        }
+        rows.append(row)
+        if not district_matches:
+            mismatches.append(
+                {
+                    "sensor_code": code,
+                    "name": row["name"],
+                    "lat": row["lat"],
+                    "lng": row["lng"],
+                    "source_district": src_district,
+                    "pip_khwaeng_code": ward["khwaeng_code"],
+                    "pip_khwaeng": ward["khwaeng"],
+                    "pip_khet": ward["khet"],
+                }
+            )
+
+    anusawari_sensors = [r["sensor_code"] for r in rows if r["khwaeng_code"] == "TH100502"]
+    summary = {
+        "total_sensors": len(rows),
+        "pip_matched_sensors": pip_matched,
+        "unmatched_sensor_codes": unmatched_codes,
+        "anusawari_sensor_count": len(anusawari_sensors),
+        "anusawari_sensor_codes": anusawari_sensors,
+        "district_mismatch_count": len(mismatches),
+        "district_mismatches": mismatches,
+    }
+    return rows, summary
+
+
+def summarize_traffy_spatial_vs_address(
+    reports: Iterable[Dict[str, Any]],
+    spatial_index: KhwaengSpatialIndex,
+) -> Dict[str, Any]:
+    """Compare coordinate PIP vs address-text khwaeng extraction across Traffy reports."""
+    buckets = {
+        "all_reports": {
+            "total": 0,
+            "missing_or_invalid_coords": 0,
+            "outside_bangkok_coords": 0,
+            "pip_matched": 0,
+            "address_matched": 0,
+            "address_missing_khwaeng": 0,
+            "bkk_pip_rescued_missing_address_khwaeng": 0,
+            "both_matched_same_khwaeng_name": 0,
+            "both_matched_different_khwaeng_name": 0,
+        },
+        "flood_reports": {
+            "total": 0,
+            "missing_or_invalid_coords": 0,
+            "outside_bangkok_coords": 0,
+            "pip_matched": 0,
+            "address_matched": 0,
+            "address_missing_khwaeng": 0,
+            "bkk_pip_rescued_missing_address_khwaeng": 0,
+            "both_matched_same_khwaeng_name": 0,
+            "both_matched_different_khwaeng_name": 0,
+        },
+    }
+    anusawari = {
+        "all_pip_count": 0,
+        "all_address_count": 0,
+        "flood_pip_count": 0,
+        "flood_address_count": 0,
+        "flood_pip_missing_address_khwaeng": 0,
+        "flood_address_outside_pip_anusawari": 0,
+    }
+
+    for rec in reports:
+        lat = rec.get("latitude")
+        lon = rec.get("longitude")
+        if "addr_khwaeng" in rec:
+            addr_kh = rec.get("addr_khwaeng")
+            res = spatial_index.assign_traffy_khwaeng(lat, lon, address=None, fallback_to_address=False)
+            res["address_khwaeng"] = addr_kh
+        else:
+            res = spatial_index.assign_traffy_khwaeng(
+                lat, lon, address=rec.get("address"), fallback_to_address=False
+            )
+            addr_kh = res["address_khwaeng"]
+
+        is_flood = rec.get("flood_classification") == "flood"
+        targets = ["all_reports", "flood_reports"] if is_flood else ["all_reports"]
+
+        for key in targets:
+            b = buckets[key]
+            b["total"] += 1
+            if not res["has_valid_coordinates"]:
+                b["missing_or_invalid_coords"] += 1
+            elif res["match_method"] == "PIP":
+                b["pip_matched"] += 1
+            else:
+                b["outside_bangkok_coords"] += 1
+
+            if addr_kh:
+                b["address_matched"] += 1
+            else:
+                b["address_missing_khwaeng"] += 1
+
+            if res["match_method"] == "PIP" and not addr_kh:
+                b["bkk_pip_rescued_missing_address_khwaeng"] += 1
+            elif res["match_method"] == "PIP" and addr_kh:
+                if res["khwaeng"] == addr_kh:
+                    b["both_matched_same_khwaeng_name"] += 1
+                else:
+                    b["both_matched_different_khwaeng_name"] += 1
+
+        in_pip_anusawari = res.get("khwaeng_code") == "TH100502"
+        in_addr_anusawari = addr_kh == "อนุสาวรีย์"
+        if in_pip_anusawari:
+            anusawari["all_pip_count"] += 1
+            if is_flood:
+                anusawari["flood_pip_count"] += 1
+                if not addr_kh:
+                    anusawari["flood_pip_missing_address_khwaeng"] += 1
+        if in_addr_anusawari:
+            anusawari["all_address_count"] += 1
+            if is_flood:
+                anusawari["flood_address_count"] += 1
+                if not in_pip_anusawari:
+                    anusawari["flood_address_outside_pip_anusawari"] += 1
+
+    for key in ("all_reports", "flood_reports"):
+        b = buckets[key]
+        tot = b["total"]
+        bkk_tot = b["pip_matched"]
+        b["pip_match_rate_pct_of_total"] = round((b["pip_matched"] / tot * 100.0) if tot else 0.0, 2)
+        b["address_match_rate_pct_of_total"] = round((b["address_matched"] / tot * 100.0) if tot else 0.0, 2)
+        b["address_missing_rate_pct_of_total"] = round((b["address_missing_khwaeng"] / tot * 100.0) if tot else 0.0, 2)
+        b["bkk_pip_rescued_pct_of_bkk_pip"] = round(
+            (b["bkk_pip_rescued_missing_address_khwaeng"] / bkk_tot * 100.0) if bkk_tot else 0.0, 2
+        )
+
+    return {
+        "all_reports": buckets["all_reports"],
+        "flood_reports": buckets["flood_reports"],
+        "anusawari_th100502": anusawari,
+    }
+
+
+def _fetch_or_load_traffy_utc_day(utc_day: date, cache_dir: Path) -> Tuple[date, List[List[Any]]]:
+    cache_file = cache_dir / f"utc={utc_day.isoformat()}.json"
+    if cache_file.is_file():
+        return utc_day, json.loads(cache_file.read_text(encoding="utf-8"))
+
+    client = TraffyClient()
+    day_rows: List[List[Any]] = []
+    for page in client.iter_pages(utc_day, utc_day, allow_total_change=True):
+        for raw in page["response"].get("results") or []:
+            tid = str(raw.get("ticket_id") or "").strip()
+            if not tid:
+                continue
+            try:
+                ts = datetime.fromisoformat(str(raw["timestamp"]).strip().replace("Z", "+00:00"))
+            except (KeyError, ValueError):
+                continue
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            local_dt = ts.astimezone(BKK)
+
+            lat = lon = None
+            coords = raw.get("coords")
+            if isinstance(coords, (list, tuple)) and len(coords) == 2:
+                try:
+                    lon_f, lat_f = float(coords[0]), float(coords[1])
+                    if math.isfinite(lat_f) and math.isfinite(lon_f):
+                        lat, lon = round(lat_f, 6), round(lon_f, 6)
+                except (TypeError, ValueError):
+                    lat = lon = None
+
+            cats: List[str] = []
+            for k in ("type", "problem_type_abdul"):
+                v = raw.get(k) or []
+                cats.extend([v] if isinstance(v, str) else [str(x) for x in v if x])
+            decision = classify_flood(raw.get("description"), cats)["flood_classification"]
+
+            sub_field = str(raw.get("subdistrict") or "").strip()
+            sub_field = re.sub(r"^แขวง\s*", "", sub_field) or None
+            addr_kh, _addr_khet = extract_address_khwaeng_khet(raw.get("address"))
+            resolved_addr_kh = sub_field or addr_kh
+
+            tid_hash = hashlib.sha256(tid.encode("utf-8")).hexdigest()[:16]
+            day_rows.append(
+                [tid_hash, local_dt.date().isoformat(), decision, lat, lon, resolved_addr_kh]
+            )
+    tmp_file = cache_dir / f".tmp_utc={utc_day.isoformat()}.json"
+    tmp_file.write_text(json.dumps(day_rows, ensure_ascii=False), encoding="utf-8")
+    tmp_file.replace(cache_file)
+    print(f"  cached traffy spatial audit utc={utc_day.isoformat()} ({len(day_rows)} rows)", file=sys.stderr, flush=True)
+    return utc_day, day_rows
+
+
+def audit_traffy_window_spatial_vs_address(
+    spatial_index: KhwaengSpatialIndex,
+    start_bkk: str,
+    end_bkk: str,
+    cache_dir: Path,
+    workers: int = 5,
+) -> Dict[str, Any]:
+    """Fetch/cache anonymized Traffy spatial attributes for [start_bkk..end_bkk] and summarize."""
+    first = date.fromisoformat(start_bkk)
+    last = date.fromisoformat(end_bkk)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    utc_days: List[date] = []
+    cur = first - timedelta(days=1)
+    while cur <= last:
+        utc_days.append(cur)
+        cur += timedelta(days=1)
+
+    results_by_day: Dict[date, List[List[Any]]] = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
+        futures = {pool.submit(_fetch_or_load_traffy_utc_day, d, cache_dir): d for d in utc_days}
+        for fut in concurrent.futures.as_completed(futures):
+            d_done, rows = fut.result()
+            results_by_day[d_done] = rows
+
+    # Deduplicate in chronological UTC order so later updates win deterministically
+    dedup_by_id: Dict[str, Dict[str, Any]] = {}
+    for utc_day in utc_days:
+        for tid_hash, d_str, decision, lat, lon, addr_kh in results_by_day[utc_day]:
+            d_obj = date.fromisoformat(d_str)
+            if not (first <= d_obj <= last):
+                continue
+            dedup_by_id[tid_hash] = {
+                "latitude": lat,
+                "longitude": lon,
+                "addr_khwaeng": addr_kh,
+                "flood_classification": decision,
+            }
+
+    summary = summarize_traffy_spatial_vs_address(dedup_by_id.values(), spatial_index)
+    return {
+        "window_bkk_inclusive": [start_bkk, end_bkk],
+        "days_evaluated": (last - first).days + 1,
+        **summary,
+    }
+
+
 def save_csv(path: Path, rows: List[Dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if not rows:
@@ -582,7 +719,7 @@ def save_csv(path: Path, rows: List[Dict[str, Any]]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build Bangkok ward WKT boundaries and ward <-> station mapping (Issue #3)."
+        description="Build Bangkok ward WKT boundaries, station mapping, and POPNIX sensor khwaeng mapping (Issues #3 & #23)."
     )
     parser.add_argument(
         "--radius-km",
@@ -602,9 +739,63 @@ def main() -> int:
         default=PROJECT_ROOT / "evidence" / "reference_spatial",
         help="Path to write data quality & spatial join evidence JSON",
     )
+    parser.add_argument(
+        "--popnix-only",
+        action="store_true",
+        help="Use existing reference/khwaeng_boundaries.csv and rebuild only reference/popnix_sensor_khwaeng.csv",
+    )
+    parser.add_argument(
+        "--audit-traffy-window",
+        nargs=2,
+        metavar=("START_BKK", "END_BKK"),
+        help="Evaluate Traffy PIP vs address match rates over [START_BKK, END_BKK] (cached in work/spatial_audit)",
+    )
     args = parser.parse_args()
 
     ref_dir: Path = args.reference_dir
+    boundaries_csv = ref_dir / "khwaeng_boundaries.csv"
+    evidence_dir: Path = args.evidence_dir
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    report_path = evidence_dir / "spatial_quality_report.json"
+
+    if args.audit_traffy_window:
+        start_bkk, end_bkk = args.audit_traffy_window
+        spatial_index = KhwaengSpatialIndex.from_csv(boundaries_csv)
+        audit_res = audit_traffy_window_spatial_vs_address(
+            spatial_index=spatial_index,
+            start_bkk=start_bkk,
+            end_bkk=end_bkk,
+            cache_dir=PROJECT_ROOT / "work" / "spatial_audit",
+        )
+        existing_dq = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else {}
+        existing_dq["traffy_final_window_spatial_vs_address"] = audit_res
+        report_path.write_text(json.dumps(existing_dq, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps(audit_res, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.popnix_only:
+        if not boundaries_csv.is_file():
+            raise FileNotFoundError(f"Missing {boundaries_csv}; run without --popnix-only first")
+        spatial_index = KhwaengSpatialIndex.from_csv(boundaries_csv)
+        print("Fetching POPNIX road sensors metadata from https://flood.pop.in.th/api_roads.php ...")
+        roads = PopnixClient().fetch_roads_snapshot().data["roads"]
+        popnix_rows, popnix_summary = build_popnix_sensor_khwaeng(spatial_index, roads)
+        popnix_csv = ref_dir / "popnix_sensor_khwaeng.csv"
+        save_csv(popnix_csv, popnix_rows)
+        print(f"Saved POPNIX sensor <-> khwaeng mapping ({len(popnix_rows)} sensors) to: {popnix_csv}")
+        existing_dq: Dict[str, Any] = {}
+        if report_path.is_file():
+            existing_dq = json.loads(report_path.read_text(encoding="utf-8"))
+        existing_dq["popnix_sensor_spatial_join"] = popnix_summary
+        report_path.write_text(json.dumps(existing_dq, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(
+            f"POPNIX Summary: total={popnix_summary['total_sensors']}, "
+            f"pip_matched={popnix_summary['pip_matched_sensors']}, "
+            f"anusawari={popnix_summary['anusawari_sensor_count']}, "
+            f"district_mismatches={popnix_summary['district_mismatch_count']}"
+        )
+        return 0
+
     water_stations = json.loads((ref_dir / "stations_water.json").read_text(encoding="utf-8"))
     rain_stations = json.loads((ref_dir / "stations_rain.json").read_text(encoding="utf-8"))
 
@@ -612,7 +803,6 @@ def main() -> int:
     wards = fetch_bangkok_wards_from_hdx()
     print(f"Loaded {len(wards)} Bangkok wards from Royal Thai Survey Department (HDX COD-AB).")
 
-    boundaries_csv = ref_dir / "khwaeng_boundaries.csv"
     save_csv(boundaries_csv, wards)
     print(f"Saved WKT boundaries to: {boundaries_csv}")
 
@@ -626,14 +816,20 @@ def main() -> int:
     save_csv(mapping_csv, mapping_rows)
     print(f"Saved ward <-> station mapping to: {mapping_csv}")
 
+    spatial_index = KhwaengSpatialIndex(wards)
+    print("Fetching POPNIX road sensors metadata from https://flood.pop.in.th/api_roads.php ...")
+    roads = PopnixClient().fetch_roads_snapshot().data["roads"]
+    popnix_rows, popnix_summary = build_popnix_sensor_khwaeng(spatial_index, roads)
+    popnix_csv = ref_dir / "popnix_sensor_khwaeng.csv"
+    save_csv(popnix_csv, popnix_rows)
+    print(f"Saved POPNIX sensor <-> khwaeng mapping ({len(popnix_rows)} sensors) to: {popnix_csv}")
+    dq_summary["popnix_sensor_spatial_join"] = popnix_summary
+
     curated_csv = PROJECT_ROOT / "data" / "curated" / "khwaeng_hourly" / "khwaeng_hourly.csv"
     dq_summary["traffy_spatial_join_evaluation"] = evaluate_traffy_spatial_join_coverage(
         wards, curated_csv
     )
 
-    evidence_dir: Path = args.evidence_dir
-    evidence_dir.mkdir(parents=True, exist_ok=True)
-    report_path = evidence_dir / "spatial_quality_report.json"
     report_path.write_text(json.dumps(dq_summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Saved data quality report to: {report_path}")
 
@@ -641,7 +837,8 @@ def main() -> int:
         f"Summary: wards_loaded={dq_summary['total_bangkok_wards_loaded']}, "
         f"selected_within_{args.radius_km}km={dq_summary['wards_selected_within_radius_count']}, "
         f"zero_ward_stations={dq_summary['stations_with_zero_wards_in_radius']}, "
-        f"stations_pip_inside={dq_summary['water_stations_pip_inside_count']}/{dq_summary['water_stations_evaluated']}"
+        f"stations_pip_inside={dq_summary['water_stations_pip_inside_count']}/{dq_summary['water_stations_evaluated']}, "
+        f"popnix_pip={popnix_summary['pip_matched_sensors']}/{popnix_summary['total_sensors']}"
     )
     return 0
 

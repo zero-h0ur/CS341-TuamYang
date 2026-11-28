@@ -357,5 +357,216 @@
     "st_contains_match_rate_pct": 100.0,
     "address_regex_matched_reports": 9525,
     "address_regex_match_rate_pct": 99.07
+  },
+  "popnix_sensor_spatial_join": {
+    "total_sensors": 248,
+    "pip_matched_sensors": 248,
+    "unmatched_sensor_codes": [],
+    "anusawari_sensor_count": 7,
+    "anusawari_sensor_codes": [
+      "FL.BKA.02",
+      "FL.BKA.03",
+      "FL.BKA.04",
+      "FL.BKA.05",
+      "FL.BKA.06",
+      "FL.BKA.08",
+      "TN.BKA.01"
+    ],
+    "district_mismatch_count": 10,
+    "district_mismatches": [
+      {
+        "sensor_code": "FL.BBN.05",
+        "name": "ถ.บางขุนเทียน (ซ. 9)",
+        "lat": 13.66428,
+        "lng": 100.42867,
+        "source_district": "บางบอน",
+        "pip_khwaeng_code": "TH102107",
+        "pip_khwaeng": "แสมดำ",
+        "pip_khet": "บางขุนเทียน"
+      },
+      {
+        "sensor_code": "FL.BKA.07",
+        "name": "ถ.วัชรพล (ซ. 8)",
+        "lat": 13.89161,
+        "lng": 100.64183,
+        "source_district": "บางเขน",
+        "pip_khwaeng_code": "TH104203",
+        "pip_khwaeng": "คลองถนน",
+        "pip_khet": "สายไหม"
+      },
+      {
+        "sensor_code": "FL.DDG.07",
+        "name": "ถ.วิภาวดีขาออก (กรมทหาร)",
+        "lat": 13.77658,
+        "lng": 100.55451,
+        "source_district": "ดินแดง",
+        "pip_khwaeng_code": "TH101401",
+        "pip_khwaeng": "สามเสนใน",
+        "pip_khet": "พญาไท"
+      },
+      {
+        "sensor_code": "FL.STN.06",
+        "name": "ถ.นางลิ้นจี่ (ถ.เย็นอากาศ)",
+        "lat": 13.71042,
+        "lng": 100.54192,
+        "source_district": "สาทร",
+        "pip_khwaeng_code": "TH101203",
+        "pip_khwaeng": "ช่องนนทรี",
+        "pip_khet": "ยานนาวา"
+      },
+      {
+        "sensor_code": "FL.STN.08",
+        "name": "ถ.สาธุประดิษฐ์ (ถ.จันทน์)",
+        "lat": 13.70576,
+        "lng": 100.5287,
+        "source_district": "สาทร",
+        "pip_khwaeng_code": "TH101203",
+        "pip_khwaeng": "ช่องนนทรี",
+        "pip_khet": "ยานนาวา"
+      },
+      {
+        "sensor_code": "FL.WTN.08",
+        "name": "ถ.สุขุมวิท (ซ. 53)",
+        "lat": 13.72502,
+        "lng": 100.57761,
+        "source_district": "วัฒนา",
+        "pip_khwaeng_code": "TH103302",
+        "pip_khwaeng": "คลองตัน",
+        "pip_khet": "คลองเตย"
+      },
+      {
+        "sensor_code": "FL.YNW.02",
+        "name": "ถ.สาธุประดิษฐ์ (ซ. 15)",
+        "lat": 13.70035,
+        "lng": 100.53091,
+        "source_district": "ยานนาวา",
+        "pip_khwaeng_code": "TH103103",
+        "pip_khwaeng": "บางโคล่",
+        "pip_khet": "บางคอแหลม"
+      },
+      {
+        "sensor_code": "TN.DDG.01",
+        "name": "อุโมงค์ทางลอดดินแดง",
+        "lat": 13.76391,
+        "lng": 100.5482,
+        "source_district": "ดินแดง",
+        "pip_khwaeng_code": "TH101401",
+        "pip_khwaeng": "สามเสนใน",
+        "pip_khet": "พญาไท"
+      },
+      {
+        "sensor_code": "TN.HKG.01",
+        "name": "อุโมงค์ทางลอดสุทธิสาร",
+        "lat": 13.78973,
+        "lng": 100.5742,
+        "source_district": "ห้วยขวาง",
+        "pip_khwaeng_code": "TH102601",
+        "pip_khwaeng": "ดินแดง",
+        "pip_khet": "ดินแดง"
+      },
+      {
+        "sensor_code": "TN.HKG.02",
+        "name": "อุโมงค์ทางลอดห้วยขวาง",
+        "lat": 13.77844,
+        "lng": 100.57365,
+        "source_district": "ห้วยขวาง",
+        "pip_khwaeng_code": "TH102601",
+        "pip_khwaeng": "ดินแดง",
+        "pip_khet": "ดินแดง"
+      }
+    ]
+  },
+  "traffy_final_window_spatial_vs_address": {
+    "window_bkk_inclusive": [
+      "2026-09-29",
+      "2026-11-27"
+    ],
+    "days_evaluated": 60,
+    "all_reports": {
+      "total": 90769,
+      "missing_or_invalid_coords": 0,
+      "outside_bangkok_coords": 141,
+      "pip_matched": 90628,
+      "address_matched": 89899,
+      "address_missing_khwaeng": 870,
+      "bkk_pip_rescued_missing_address_khwaeng": 732,
+      "both_matched_same_khwaeng_name": 83927,
+      "both_matched_different_khwaeng_name": 5969,
+      "pip_match_rate_pct_of_total": 99.84,
+      "address_match_rate_pct_of_total": 99.04,
+      "address_missing_rate_pct_of_total": 0.96,
+      "bkk_pip_rescued_pct_of_bkk_pip": 0.81
+    },
+    "flood_reports": {
+      "total": 21521,
+      "missing_or_invalid_coords": 0,
+      "outside_bangkok_coords": 31,
+      "pip_matched": 21490,
+      "address_matched": 21260,
+      "address_missing_khwaeng": 261,
+      "bkk_pip_rescued_missing_address_khwaeng": 231,
+      "both_matched_same_khwaeng_name": 20047,
+      "both_matched_different_khwaeng_name": 1212,
+      "pip_match_rate_pct_of_total": 99.86,
+      "address_match_rate_pct_of_total": 98.79,
+      "address_missing_rate_pct_of_total": 1.21,
+      "bkk_pip_rescued_pct_of_bkk_pip": 1.07
+    },
+    "anusawari_th100502": {
+      "all_pip_count": 1502,
+      "all_address_count": 1438,
+      "flood_pip_count": 568,
+      "flood_address_count": 528,
+      "flood_both_anusawari": 527,
+      "flood_pip_missing_address_khwaeng": 20,
+      "flood_pip_neighbor_address_khwaeng": {
+        "ท่าแร้ง": 9,
+        "คลองถนน": 7,
+        "จรเข้บัว": 2,
+        "ลาดยาว": 2,
+        "ตลาดบางเขน": 1
+      },
+      "flood_address_outside_pip_anusawari": 1
+    },
+    "flood_reports_name_join_gaps_vs_rtsd_169": {
+      "missing_address_khwaeng": 261,
+      "non_rtsd_or_misspelled_khwaeng_names": 930,
+      "total_unjoinable_by_name_to_rtsd_169": 1191,
+      "unjoinable_pct_of_flood_reports": 5.53
+    }
+  },
+  "discrepancy_notes": {
+    "bkk021_and_popnix_rain_station_1": {
+      "thaiwater_api_station_id": 1,
+      "thaiwater_station_code": "BKK021",
+      "popnix_rain_station_code": "1",
+      "station_name_th": "คลองลาดพร้าว วัดบางบัว",
+      "latitude": 13.85402,
+      "longitude": 100.58746,
+      "metadata_tumbon_th": "อนุสาวรีย์",
+      "metadata_amphoe_th": "บางเขน",
+      "pip_khwaeng_code": "TH103002",
+      "pip_khwaeng": "เสนานิคม",
+      "pip_khet": "จตุจักร",
+      "distance_to_anusawari_th100502_km": 0.0126,
+      "resolution": "Adopt coordinate-based PIP truth (TH103002 Sena Nikhom, 12.6 m across Khlong Bang Bua boundary canal from TH100502 Anusawari) while pairing BKK021 / POPNIX Station 1 as Anusawari's boundary canal & rain gauge."
+    },
+    "rtsd_169_vs_bma_180_khwaengs": {
+      "rtsd_hdx_khwaeng_count": 169,
+      "bma_current_khwaeng_count": 180,
+      "delta_khwaeng_count": 11,
+      "cause": "BMA subdistrict reorganization announced 2017-07-26 split 7 single-khwaeng districts into 18 khwaengs (+11 net). RTSD COD-AB retains pre-split polygons for those 7 districts.",
+      "districts_with_2017_splits": [
+        {"khet": "ดินแดง", "rtsd_count": 1, "bma_count": 2, "delta": 1},
+        {"khet": "บางนา", "rtsd_count": 1, "bma_count": 2, "delta": 1},
+        {"khet": "บางบอน", "rtsd_count": 1, "bma_count": 4, "delta": 3},
+        {"khet": "พญาไท", "rtsd_count": 1, "bma_count": 2, "delta": 1},
+        {"khet": "พระโขนง", "rtsd_count": 1, "bma_count": 2, "delta": 1},
+        {"khet": "สวนหลวง", "rtsd_count": 1, "bma_count": 3, "delta": 2},
+        {"khet": "สะพานสูง", "rtsd_count": 1, "bma_count": 3, "delta": 2}
+      ],
+      "bang_khen_study_area_affected": false,
+      "bang_khen_khwaengs": ["อนุสาวรีย์ (TH100502)", "ท่าแร้ง (TH100508)"]
+    }
   }
 }

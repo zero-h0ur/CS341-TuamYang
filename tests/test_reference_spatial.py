@@ -220,7 +220,265 @@ class TestReferenceSpatialOutputsAndContracts(unittest.TestCase):
         self.assertIn("ST_Point", sql_text)
         self.assertIn("reference.khwaeng_boundaries", sql_text)
         self.assertIn("reference.khwaeng_station_mapping", sql_text)
+        self.assertIn("reference.popnix_sensor_khwaeng", sql_text)
         self.assertIn("trusted.traffy", sql_text)
+
+        # Issue #23 Seam 3: Must point to the production S3 bucket, never legacy cs341-tuamyang-data
+        self.assertNotIn("s3://cs341-tuamyang-data", sql_text)
+        self.assertIn(
+            "s3://tuamyang-prod-data-287785301136/reference/khwaeng_boundaries/",
+            sql_text,
+        )
+        self.assertIn(
+            "s3://tuamyang-prod-data-287785301136/reference/khwaeng_station_mapping/",
+            sql_text,
+        )
+        self.assertIn(
+            "s3://tuamyang-prod-data-287785301136/reference/popnix_sensor_khwaeng/",
+            sql_text,
+        )
+
+
+class TestKhwaengSpatialIndexSeam1(unittest.TestCase):
+    """Issue #23 Seam 1: Public lookup & Traffy assignment behavior of src.spatial.KhwaengSpatialIndex."""
+
+    @classmethod
+    def setUpClass(cls):
+        from src.spatial import KhwaengSpatialIndex
+
+        cls.index = KhwaengSpatialIndex.from_csv(REFERENCE_DIR / "khwaeng_boundaries.csv")
+
+    def test_ground_truth_bkk021_falls_in_sena_nikhom_near_anusawari(self):
+        # Station 1 (BKK021: คลองลาดพร้าว วัดบางบัว) metadata says อนุสาวรีย์,
+        # but coordinate (13.85402, 100.58746) physically falls in เสนานิคม (TH103002).
+        hit = self.index.lookup_khwaeng(13.85402, 100.58746)
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit["khwaeng_code"], "TH103002")
+        self.assertEqual(hit["khwaeng"], "เสนานิคม")
+        self.assertEqual(hit["khet"], "จตุจักร")
+
+        dist_to_anusawari = self.index.distance_to_khwaeng_km(13.85402, 100.58746, "TH100502")
+        self.assertAlmostEqual(dist_to_anusawari, 0.0126, delta=0.002)
+
+    def test_ground_truth_seven_anusawari_popnix_sensors(self):
+        anusawari_sensors = [
+            ("FL.BKA.02", 13.87642, 100.59670),
+            ("FL.BKA.03", 13.87025, 100.60420),
+            ("FL.BKA.04", 13.86964, 100.59336),
+            ("FL.BKA.05", 13.86235, 100.58902),
+            ("FL.BKA.06", 13.89022, 100.60650),
+            ("FL.BKA.08", 13.87858, 100.59125),
+            ("TN.BKA.01", 13.85671, 100.58920),
+        ]
+        for code, lat, lng in anusawari_sensors:
+            with self.subTest(sensor=code):
+                hit = self.index.lookup_khwaeng(lat, lng)
+                self.assertIsNotNone(hit, f"{code} must match a Bangkok khwaeng")
+                self.assertEqual(hit["khwaeng_code"], "TH100502")
+                self.assertEqual(hit["khwaeng"], "อนุสาวรีย์")
+                self.assertEqual(hit["khet"], "บางเขน")
+
+    def test_assign_traffy_khwaeng_strict_pip_and_missing_coord_fallback(self):
+        # 1. Valid coordinate in Anusawari without แขวง in address -> matched via PIP
+        res_pip = self.index.assign_traffy_khwaeng(
+            latitude=13.87642,
+            longitude=100.59670,
+            address="ถ.พหลโยธิน กรุงเทพมหานคร",
+        )
+        self.assertEqual(res_pip["match_method"], "PIP")
+        self.assertEqual(res_pip["khwaeng_code"], "TH100502")
+        self.assertEqual(res_pip["khwaeng"], "อนุสาวรีย์")
+        self.assertEqual(res_pip["khet"], "บางเขน")
+        self.assertIsNone(res_pip["address_khwaeng"])
+
+        # 2. Valid coordinate outside Bangkok (Rangsit, Pathum Thani) -> UNMATCHED even if fallback_to_address=True
+        res_out = self.index.assign_traffy_khwaeng(
+            latitude=13.9880,
+            longitude=100.6160,
+            address="แขวงอนุสาวรีย์ เขตบางเขน",
+            fallback_to_address=True,
+        )
+        self.assertEqual(res_out["match_method"], "UNMATCHED")
+        self.assertIsNone(res_out["khwaeng_code"])
+        self.assertIsNone(res_out["khwaeng"])
+
+        # 3. Missing/invalid coordinates -> UNMATCHED by default, ADDRESS_FALLBACK when opted in
+        res_missing_strict = self.index.assign_traffy_khwaeng(
+            latitude=None,
+            longitude=None,
+            address="ซ.พหลโยธิน 55 แขวงอนุสาวรีย์ เขตบางเขน",
+            fallback_to_address=False,
+        )
+        self.assertEqual(res_missing_strict["match_method"], "UNMATCHED")
+        self.assertIsNone(res_missing_strict["khwaeng_code"])
+
+        res_missing_fb = self.index.assign_traffy_khwaeng(
+            latitude=float("nan"),
+            longitude=None,
+            address="ซ.พหลโยธิน 55 แขวงอนุสาวรีย์ เขตบางเขน",
+            fallback_to_address=True,
+        )
+        self.assertEqual(res_missing_fb["match_method"], "ADDRESS_FALLBACK")
+        self.assertEqual(res_missing_fb["khwaeng_code"], "TH100502")
+        self.assertEqual(res_missing_fb["khwaeng"], "อนุสาวรีย์")
+        self.assertEqual(res_missing_fb["khet"], "บางเขน")
+
+
+class TestPopnixSensorKhwaengSeam2(unittest.TestCase):
+    """Issue #23 Seam 2: POPNIX 248 sensor -> khwaeng/khet PIP mapping & reference CSV contract."""
+
+    def test_build_popnix_sensor_khwaeng_flags_tunnel_and_district_mismatch(self):
+        from scripts.build_reference_spatial import build_popnix_sensor_khwaeng
+        from src.spatial import KhwaengSpatialIndex
+
+        index = KhwaengSpatialIndex.from_csv(REFERENCE_DIR / "khwaeng_boundaries.csv")
+        sample_roads = [
+            {
+                "code": "FL.BKA.02",
+                "name": "ถ.พหลโยธิน (ซ.พหลโยธิน 55/1)",
+                "road": "ถนนพหลโยธิน",
+                "district": "บางเขน",
+                "lat": 13.87642,
+                "lng": 100.5967,
+            },
+            {
+                "code": "TN.BKA.01",
+                "name": "อุโมงค์ทางลอดราบ 11",
+                "road": "ถนนผลาสินธุ์",
+                "district": "บางเขน",
+                "lat": 13.85671,
+                "lng": 100.5892,
+            },
+            {
+                "code": "FL.BKA.07",
+                "name": "ถ.วัชรพล (ซ. 8)",
+                "road": "ถนนวัชรพล",
+                "district": "เขตบางเขน",
+                "lat": 13.89161,
+                "lng": 100.64183,
+            },
+        ]
+        rows, summary = build_popnix_sensor_khwaeng(index, sample_roads)
+        by_code = {r["sensor_code"]: r for r in rows}
+
+        self.assertEqual(summary["total_sensors"], 3)
+        self.assertEqual(summary["pip_matched_sensors"], 3)
+        self.assertEqual(summary["district_mismatch_count"], 1)
+
+        self.assertEqual(by_code["FL.BKA.02"]["sensor_type"], "road")
+        self.assertEqual(by_code["FL.BKA.02"]["khwaeng_code"], "TH100502")
+        self.assertTrue(by_code["FL.BKA.02"]["district_matches_source"])
+
+        self.assertEqual(by_code["TN.BKA.01"]["sensor_type"], "tunnel")
+        self.assertEqual(by_code["TN.BKA.01"]["khwaeng_code"], "TH100502")
+
+        self.assertEqual(by_code["FL.BKA.07"]["khwaeng_code"], "TH104203")
+        self.assertEqual(by_code["FL.BKA.07"]["khwaeng"], "คลองถนน")
+        self.assertEqual(by_code["FL.BKA.07"]["khet"], "สายไหม")
+        self.assertFalse(by_code["FL.BKA.07"]["district_matches_source"])
+
+    def test_popnix_sensor_khwaeng_csv_has_248_sensors_and_7_in_anusawari(self):
+        csv_path = REFERENCE_DIR / "popnix_sensor_khwaeng.csv"
+        self.assertTrue(csv_path.is_file(), "reference/popnix_sensor_khwaeng.csv must exist")
+        with open(csv_path, "r", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+
+        self.assertEqual(len(rows), 248)
+        self.assertEqual(len({r["sensor_code"] for r in rows}), 248)
+
+        required_cols = {
+            "sensor_code",
+            "sensor_type",
+            "name",
+            "road",
+            "lat",
+            "lng",
+            "source_district",
+            "khwaeng_code",
+            "khwaeng",
+            "khwaeng_en",
+            "khet",
+            "khet_code",
+            "khet_en",
+            "district_matches_source",
+            "boundary_dist_km",
+        }
+        self.assertTrue(required_cols.issubset(set(rows[0].keys())))
+
+        for r in rows:
+            self.assertTrue(r["khwaeng_code"].startswith("TH10"), f"Unmatched sensor: {r}")
+            self.assertIn(r["sensor_type"], {"road", "tunnel"})
+
+        anusawari = [r for r in rows if r["khwaeng_code"] == "TH100502"]
+        self.assertEqual(
+            {r["sensor_code"] for r in anusawari},
+            {
+                "FL.BKA.02",
+                "FL.BKA.03",
+                "FL.BKA.04",
+                "FL.BKA.05",
+                "FL.BKA.06",
+                "FL.BKA.08",
+                "TN.BKA.01",
+            },
+        )
+        tunnels = [r["sensor_code"] for r in anusawari if r["sensor_type"] == "tunnel"]
+        self.assertEqual(tunnels, ["TN.BKA.01"])
+
+    def test_summarize_traffy_spatial_vs_address_comparison(self):
+        from scripts.build_reference_spatial import summarize_traffy_spatial_vs_address
+        from src.spatial import KhwaengSpatialIndex
+
+        index = KhwaengSpatialIndex.from_csv(REFERENCE_DIR / "khwaeng_boundaries.csv")
+        sample_reports = [
+            # 1. Flood report in Anusawari WITH address khwaeng
+            {
+                "ticket_id": "T1",
+                "latitude": 13.87642,
+                "longitude": 100.59670,
+                "address": "ซ.พหลโยธิน 55 แขวงอนุสาวรีย์ เขตบางเขน",
+                "flood_classification": "flood",
+            },
+            # 2. Flood report in Anusawari WITHOUT address khwaeng (rescued by PIP!)
+            {
+                "ticket_id": "T2",
+                "latitude": 13.87025,
+                "longitude": 100.60420,
+                "address": "ถนนรามอินทรา กรุงเทพมหานคร",
+                "flood_classification": "flood",
+            },
+            # 3. Flood report outside Bangkok (Nonthaburi/Pathum Thani spillover)
+            {
+                "ticket_id": "T3",
+                "latitude": 13.98800,
+                "longitude": 100.61600,
+                "address": "ต.ประชาธิปัตย์ อ.ธัญบุรี ปทุมธานี",
+                "flood_classification": "flood",
+            },
+            # 4. Non-flood report in Sena Nikhom
+            {
+                "ticket_id": "T4",
+                "latitude": 13.85402,
+                "longitude": 100.58746,
+                "address": "แขวงเสนานิคม เขตจตุจักร",
+                "flood_classification": "non_flood",
+            },
+        ]
+
+        summary = summarize_traffy_spatial_vs_address(sample_reports, index)
+        self.assertEqual(summary["all_reports"]["total"], 4)
+        self.assertEqual(summary["all_reports"]["pip_matched"], 3)
+        self.assertEqual(summary["all_reports"]["address_matched"], 2)
+
+        self.assertEqual(summary["flood_reports"]["total"], 3)
+        self.assertEqual(summary["flood_reports"]["pip_matched"], 2)
+        self.assertEqual(summary["flood_reports"]["outside_bangkok_coords"], 1)
+        self.assertEqual(summary["flood_reports"]["address_matched"], 1)
+        self.assertEqual(summary["flood_reports"]["bkk_pip_rescued_missing_address_khwaeng"], 1)
+
+        self.assertEqual(summary["anusawari_th100502"]["flood_pip_count"], 2)
+        self.assertEqual(summary["anusawari_th100502"]["flood_address_count"], 1)
+        self.assertEqual(summary["anusawari_th100502"]["flood_pip_missing_address_khwaeng"], 1)
 
 
 if __name__ == "__main__":
