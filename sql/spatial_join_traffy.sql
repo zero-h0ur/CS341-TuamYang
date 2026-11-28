@@ -1,18 +1,36 @@
 -- ==============================================================================
--- CS341 TuamYang: Athena Spatial Join (ST_Contains) for Traffy Fondue Reports
--- Issue #3: [Reference + Spatial join] ขอบเขตแขวง และการจับคู่แขวง ↔ สถานี
+-- CS341 TuamYang: Athena Spatial Join (ST_Contains) for Traffy & POPNIX Sensors
+-- Issues #3 & #23: [Reference + Spatial join] ขอบเขตแขวง และการจับ Traffy/sensor เข้ากับแขวง
 -- Owner: นายภูรินทร์ แก้วพ่วงเสก (PhurinKaewpuangsek)
 --
+-- Production S3 Data Bucket (ap-southeast-1):
+--   s3://tuamyang-prod-data-287785301136/
+--
+-- Deployment Prerequisites (M3):
+--   1. Upload each reference CSV into its own S3 prefix (keep ONLY the single CSV
+--      per folder; OpenCSVSerde scans every file under LOCATION):
+--        aws s3 cp reference/khwaeng_boundaries.csv     s3://tuamyang-prod-data-287785301136/reference/khwaeng_boundaries/
+--        aws s3 cp reference/khwaeng_station_mapping.csv s3://tuamyang-prod-data-287785301136/reference/khwaeng_station_mapping/
+--        aws s3 cp reference/popnix_sensor_khwaeng.csv  s3://tuamyang-prod-data-287785301136/reference/popnix_sensor_khwaeng/
+--   2. Dependency on Issue #24 (`sql/create_khwaeng_hourly.sql`):
+--      Sections 4 & 5 read `trusted.traffy`, whose DDL lives in `sql/create_khwaeng_hourly.sql`
+--      (owned by Issue #24). Before running in `prod`, Issue #24 must update `trusted.traffy`'s
+--      `LOCATION` to `s3://tuamyang-prod-data-287785301136/trusted/traffy/` (rather than the
+--      legacy dev bucket) and load partitions (`MSCK REPAIR TABLE trusted.traffy`).
+--
 -- Purpose:
---   1. Define Glue / Athena External Tables for `reference.khwaeng_boundaries`
---      (Royal Thai Survey Department ADM3 polygons in WKT format via HDX) and
---      `reference.khwaeng_station_mapping` (ward <-> water & rain station mapping).
+--   1. Define Glue / Athena External Tables for:
+--      - `reference.khwaeng_boundaries` (RTSD ADM3 polygons in WKT format via HDX)
+--      - `reference.khwaeng_station_mapping` (ward <-> water & rain station mapping)
+--      - `reference.popnix_sensor_khwaeng` (248 POPNIX road/tunnel sensors -> khwaeng)
 --   2. Assign an official Bangkok khwaeng (subdistrict) and khet (district) to each
 --      Traffy Fondue report in `trusted.traffy` from its `(longitude, latitude)`
 --      coordinates using Athena's Geospatial engine (`ST_Contains`, `ST_GeometryFromText`,
---      `ST_Point`), falling back to address regex extraction only when coordinates
---      fall on a river/boundary edge.
---   3. Measure spatial join success rate (% of Traffy reports joined to a khwaeng).
+--      `ST_Point`), falling back to address regex extraction ONLY when coordinates
+--      are missing or invalid (`NULL`, `NaN`, non-finite, or out of WGS84 bounds),
+--      and resolving fallback `(khwaeng, khet)` to `khwaeng_code` identically to `src/spatial.py`.
+--   3. Measure spatial join success rate (% of Traffy reports joined to a khwaeng)
+--      comparing coordinate PIP vs. address text extraction.
 -- ==============================================================================
 
 CREATE DATABASE IF NOT EXISTS reference;
@@ -43,7 +61,7 @@ WITH SERDEPROPERTIES (
     'escapeChar' = '\\'
 )
 STORED AS TEXTFILE
-LOCATION 's3://cs341-tuamyang-data/reference/khwaeng_boundaries/'
+LOCATION 's3://tuamyang-prod-data-287785301136/reference/khwaeng_boundaries/'
 TBLPROPERTIES ('skip.header.line.count' = '1');
 
 
@@ -91,17 +109,54 @@ WITH SERDEPROPERTIES (
     'escapeChar' = '\\'
 )
 STORED AS TEXTFILE
-LOCATION 's3://cs341-tuamyang-data/reference/khwaeng_station_mapping/'
+LOCATION 's3://tuamyang-prod-data-287785301136/reference/khwaeng_station_mapping/'
 TBLPROPERTIES ('skip.header.line.count' = '1');
 
 
 -- ------------------------------------------------------------------------------
--- 3. Spatial Join Query (`ST_Contains`): Assign Khwaeng to Each Traffy Report
+-- 3. Reference Table: POPNIX 248 Road & Tunnel Sensors <-> Khwaeng Mapping
+-- Source file: reference/popnix_sensor_khwaeng.csv (Issue #23)
+-- ------------------------------------------------------------------------------
+CREATE EXTERNAL TABLE IF NOT EXISTS reference.popnix_sensor_khwaeng (
+    sensor_code STRING COMMENT 'POPNIX sensor code (e.g. FL.BKA.02, TN.BKA.01)',
+    sensor_type STRING COMMENT 'road (FL.*) or tunnel (TN.*)',
+    name STRING COMMENT 'Sensor location name in Thai',
+    road STRING COMMENT 'Road name in Thai',
+    lat DOUBLE COMMENT 'Sensor latitude (WGS84)',
+    lng DOUBLE COMMENT 'Sensor longitude (WGS84)',
+    source_district STRING COMMENT 'District label reported by POPNIX metadata',
+    khwaeng_code STRING COMMENT 'Matched RTSD ADM3 P-code (TH10xxxx) via ST_Contains',
+    khwaeng STRING COMMENT 'Matched subdistrict (khwaeng) name in Thai',
+    khwaeng_en STRING COMMENT 'Matched subdistrict (khwaeng) name in English',
+    khet STRING COMMENT 'Matched district (khet) name in Thai',
+    khet_code STRING COMMENT 'Matched RTSD ADM2 P-code (TH10xx)',
+    khet_en STRING COMMENT 'Matched district (khet) name in English',
+    district_matches_source BOOLEAN COMMENT 'True when POPNIX source_district matches PIP khet',
+    boundary_dist_km DOUBLE COMMENT 'Distance from sensor point to matched khwaeng polygon (0.0 when inside)'
+)
+COMMENT 'Point-in-polygon mapping of all 248 POPNIX road/tunnel sensors to Bangkok khwaengs'
+ROW FORMAT SERDE 'org.apache.hadoop.hive.serde2.OpenCSVSerde'
+WITH SERDEPROPERTIES (
+    'separatorChar' = ',',
+    'quoteChar' = '"',
+    'escapeChar' = '\\'
+)
+STORED AS TEXTFILE
+LOCATION 's3://tuamyang-prod-data-287785301136/reference/popnix_sensor_khwaeng/'
+TBLPROPERTIES ('skip.header.line.count' = '1');
+
+
+-- ------------------------------------------------------------------------------
+-- 4. Spatial Join Query (`ST_Contains`): Assign Khwaeng to Each Traffy Report
 -- Note:
 --   - Athena / Trino geospatial functions use (longitude, latitude) coordinate order:
 --     `ST_Point(t.longitude, t.latitude)` and `ST_GeometryFromText(b.wkt)`.
---   - Preserves all reports in `trusted.traffy` (full Q2 denominator: flood,
---     non_flood, and uncertain) via LEFT JOIN.
+--   - Note on boundary semantics: Athena `ST_Contains` excludes exact polygon edges,
+--     whereas `src/spatial.py` uses half-open ray-casting on exact edges.
+--   - Valid finite WGS84 coordinates outside Bangkok polygons (including (0, 0)) remain
+--     UNMATCHED rather than falling back to address text. Address fallback runs ONLY when
+--     coordinates are missing/invalid, resolving `(name_th, khet)` or unambiguous `name_th`
+--     (excluding duplicate RTSD names บางจาก / บางมด without khet) to `khwaeng_code`.
 -- ------------------------------------------------------------------------------
 WITH traffy_dedup AS (
     SELECT
@@ -118,11 +173,26 @@ WITH traffy_dedup AS (
         flood_classification,
         is_flood_report,
         quality_flags,
+        (
+            longitude IS NOT NULL
+            AND latitude IS NOT NULL
+            AND NOT is_nan(longitude)
+            AND NOT is_nan(latitude)
+            AND is_finite(longitude)
+            AND is_finite(latitude)
+            AND latitude BETWEEN -90.0 AND 90.0
+            AND longitude BETWEEN -180.0 AND 180.0
+        ) AS has_valid_coords,
+        nullif(regexp_extract(address, 'แขวง\s*([^\s,]+)', 1), '') AS addr_khwaeng,
+        nullif(regexp_extract(address, 'เขต\s*([^\s,]+)', 1), '') AS addr_khet,
         row_number() OVER (
             PARTITION BY ticket_id
             ORDER BY ingested_at_utc DESC, batch_id DESC
         ) AS rn
     FROM trusted.traffy
+    -- Recommended in prod Athena: restrict partition `dt` to the target study window
+    -- to avoid scanning all partitions, e.g.:
+    -- WHERE dt BETWEEN '2026-09-29' AND '2026-11-27'
 ),
 ward_polygons AS (
     SELECT
@@ -135,6 +205,15 @@ ward_polygons AS (
     FROM reference.khwaeng_boundaries
     WHERE wkt IS NOT NULL
 ),
+ward_unique_names AS (
+    SELECT
+        name_th,
+        min(khwaeng_code) AS khwaeng_code,
+        min(khet) AS khet
+    FROM reference.khwaeng_boundaries
+    GROUP BY name_th
+    HAVING count(*) = 1
+),
 traffy_spatial_joined AS (
     SELECT
         t.ticket_id,
@@ -145,27 +224,42 @@ traffy_spatial_joined AS (
         t.address,
         t.flood_classification,
         t.is_flood_report,
-        w.khwaeng_code,
-        coalesce(
-            w.khwaeng,
-            nullif(regexp_extract(t.address, 'แขวง([^\s,]+)', 1), ''),
-            'ไม่ระบุ'
-        ) AS khwaeng,
-        coalesce(
-            w.khet,
-            nullif(regexp_extract(t.address, 'เขต([^\s,]+)', 1), ''),
-            'ไม่ระบุ'
-        ) AS khet,
+        COALESCE(w.khwaeng_code, fb_exact.khwaeng_code, fb_uniq.khwaeng_code) AS khwaeng_code,
+        CASE
+            WHEN w.khwaeng_code IS NOT NULL THEN w.khwaeng
+            WHEN NOT t.has_valid_coords AND t.addr_khwaeng IS NOT NULL
+                THEN COALESCE(fb_exact.name_th, fb_uniq.name_th, t.addr_khwaeng)
+            ELSE 'ไม่ระบุ'
+        END AS khwaeng,
+        CASE
+            WHEN w.khwaeng_code IS NOT NULL THEN w.khet
+            WHEN NOT t.has_valid_coords AND t.addr_khwaeng IS NOT NULL
+                THEN COALESCE(fb_exact.khet, fb_uniq.khet, t.addr_khet, 'ไม่ระบุ')
+            ELSE 'ไม่ระบุ'
+        END AS khet,
         CASE
             WHEN w.khwaeng_code IS NOT NULL THEN 'ST_CONTAINS'
-            WHEN nullif(regexp_extract(t.address, 'แขวง([^\s,]+)', 1), '') IS NOT NULL THEN 'ADDRESS_FALLBACK'
+            WHEN NOT t.has_valid_coords AND t.addr_khwaeng IS NOT NULL THEN 'ADDRESS_FALLBACK'
             ELSE 'UNMATCHED'
         END AS spatial_join_method
     FROM traffy_dedup t
     LEFT JOIN ward_polygons w
-        ON t.longitude IS NOT NULL
-       AND t.latitude IS NOT NULL
-       AND ST_Contains(w.geom, ST_Point(t.longitude, t.latitude))
+        ON t.has_valid_coords
+       AND ST_Contains(
+           w.geom,
+           CASE WHEN t.has_valid_coords THEN ST_Point(t.longitude, t.latitude) END
+       )
+    LEFT JOIN reference.khwaeng_boundaries fb_exact
+        ON NOT t.has_valid_coords
+       AND t.addr_khwaeng IS NOT NULL
+       AND t.addr_khet IS NOT NULL
+       AND t.addr_khwaeng = fb_exact.name_th
+       AND t.addr_khet = fb_exact.khet
+    LEFT JOIN ward_unique_names fb_uniq
+        ON NOT t.has_valid_coords
+       AND fb_exact.khwaeng_code IS NULL
+       AND t.addr_khwaeng IS NOT NULL
+       AND t.addr_khwaeng = fb_uniq.name_th
     WHERE t.rn = 1
 )
 SELECT
@@ -195,7 +289,7 @@ LEFT JOIN reference.khwaeng_station_mapping m
 
 
 -- ------------------------------------------------------------------------------
--- 4. Spatial Join Coverage Audit Query (% of Traffy Reports Joined to a Khwaeng)
+-- 5. Spatial Join Coverage Audit Query (% of Traffy Reports Joined to a Khwaeng)
 -- ------------------------------------------------------------------------------
 /*
 WITH traffy_dedup AS (
