@@ -68,6 +68,9 @@ POPNIX_LOW_VARIANCE_CM = 1.0            # wet all day but moving <= 1 cm: offset
 POPNIX_MIN_FRAME_SHARE = 0.8            # sensors with frames / sensors in the batch
 POPNIX_MAX_NULL_SHARE = 0.5             # per sensor-day, above this the day is flagged
 POPNIX_SNAPSHOT_MAX_LAG_H = 36.0        # level/msg_fail apply only if the snapshot is this close
+POPNIX_RAIN_STALE_H = 3.0               # measured_at older than the requested hour by more than this
+POPNIX_RAIN_MIN_HOURS = 20              # of 24 hourly snapshots per day
+POPNIX_RAIN_ACCUM_TOLERANCE_MM = 0.5    # r1h <= r3h <= r24h
 
 ENVELOPE_REQUIRED = ("envelope_version", "batch_id", "data_type", "ingested_at_utc",
                      "ingested_at_bkk", "record_count", "data")
@@ -664,6 +667,111 @@ def validate_popnix_roads(env: Dict[str, Any]) -> Report:
     return rep
 
 
+# --- POPNIX: hourly rain snapshots, one service day (issue #22) ----------
+
+def _rain_site_key(r: Dict[str, Any]) -> Any:
+    lat, lng = r.get("lat"), r.get("lng")
+    if not (_is_num(lat) and _is_num(lng)):
+        return None
+    return (str(r.get("name") or "").strip(), round(lat, 4), round(lng, 4))
+
+
+def validate_popnix_rain(env: Dict[str, Any]) -> Report:
+    rep = Report(env)
+    day = _popnix_envelope(rep, env, "popnix_rain")
+    if day is None or not env["data"]:
+        return rep
+    data = env["data"]
+
+    required = ("at_bkk", "code", "lat", "lng", "measured_at", "r1h", "r3h", "r24h", "online")
+    bad_schema = [r.get("code") if isinstance(r, dict) else i for i, r in enumerate(data)
+                  if not isinstance(r, dict) or any(k not in r for k in required)]
+    if not rep.add("record_required_fields", not bad_schema, FAIL,
+                   f"Every record has {', '.join(required)}", bad_schema):
+        return rep
+
+    bad_hour, outside = [], []
+    for r in data:
+        at = _parse_bkk_local(r["at_bkk"])
+        if at is None or at.minute:
+            bad_hour.append({"station": r["code"], "at_bkk": r["at_bkk"]})
+        elif not day <= at < day + timedelta(days=1):
+            outside.append({"station": r["code"], "at_bkk": r["at_bkk"]})
+    rep.add("hour_parseable", not bad_hour, FAIL, "at_bkk is 'YYYY-MM-DD HH:00'", bad_hour)
+    rep.add("hour_inside_day", not outside, FAIL,
+            f"Every snapshot hour is inside {env.get('service_date_bkk')}", outside)
+
+    keys = [(r["at_bkk"], r["code"]) for r in data]
+    dups = sorted({k for k in keys if keys.count(k) > 1})
+    rep.add("unique_station_hour", not dups, FAIL, "One record per (hour, station code)", dups)
+
+    hours = sorted({r["at_bkk"] for r in data})
+    failed = env.get("failed_hours") or []
+    requested = env.get("hours_requested") or []
+    rep.add("hours_covered", len(hours) >= min(POPNIX_RAIN_MIN_HOURS, len(requested) or 24), FAIL,
+            f"{len(hours)} hourly snapshots (need {POPNIX_RAIN_MIN_HOURS} of 24 for a full day)",
+            failed, count=len(failed))
+    rep.add("no_failed_hours", not failed, WARN, "Every requested hour was fetched", failed)
+
+    negative, too_high, accum, online_null, stale = [], [], [], [], []
+    for r in data:
+        code, at = r["code"], _parse_bkk_local(r["at_bkk"])
+        vals = {k: r[k] for k in ("r1h", "r3h", "r24h")}
+        for k, v in vals.items():
+            if v is not None and (not _is_num(v) or v < 0):
+                negative.append({"station": code, "at_bkk": r["at_bkk"], k: v})
+        if _is_num(vals["r1h"]) and vals["r1h"] > RAIN_HOURLY_MAX_MM:
+            too_high.append({"station": code, "at_bkk": r["at_bkk"], "r1h": vals["r1h"]})
+        if _is_num(vals["r24h"]) and vals["r24h"] > RAIN_24H_MAX_MM:
+            too_high.append({"station": code, "at_bkk": r["at_bkk"], "r24h": vals["r24h"]})
+        chain = [vals[k] for k in ("r1h", "r3h", "r24h") if _is_num(vals[k])]
+        if any(b + POPNIX_RAIN_ACCUM_TOLERANCE_MM < a for a, b in zip(chain, chain[1:])):
+            accum.append({"station": code, "at_bkk": r["at_bkk"], **vals})
+            rep.flag(code, "INCONSISTENT_ACCUMULATION")
+        if r["online"] is True and vals["r1h"] is None:
+            online_null.append({"station": code, "at_bkk": r["at_bkk"]})
+            rep.flag(code, "ONLINE_NO_VALUE")
+        measured = _parse_bkk_local(str(r["measured_at"])[:16]) if r["measured_at"] else None
+        if at and (measured is None or (at - measured).total_seconds() / 3600 > POPNIX_RAIN_STALE_H):
+            stale.append({"station": code, "at_bkk": r["at_bkk"], "measured_at": r["measured_at"]})
+            rep.flag(code, "STALE_RAIN")
+
+    rep.add("rain_non_negative", not negative, FAIL, "r1h / r3h / r24h are numbers >= 0 (null allowed)", negative)
+    rep.add("rain_plausible_max", not too_high, WARN,
+            f"r1h <= {RAIN_HOURLY_MAX_MM} mm and r24h <= {RAIN_24H_MAX_MM} mm", too_high)
+    rep.add("rain_accumulation_order", not accum, WARN,
+            f"r1h <= r3h <= r24h (+/-{POPNIX_RAIN_ACCUM_TOLERANCE_MM} mm)", accum)
+    rep.add("online_station_has_value", not online_null, WARN,
+            "Stations reported online have an r1h value (null is kept as missing, not 0)", online_null)
+    rep.add("freshness", not stale, WARN,
+            f"measured_at is within {POPNIX_RAIN_STALE_H} h before the requested hour", stale)
+
+    # The same gauge can be published by two agencies (e.g. 528793 and bma:RF.BKA.02).
+    # Keep the copy with the latest measured_at and flag the other one so it is not counted twice.
+    groups: Dict[Any, List[Dict[str, Any]]] = {}
+    for r in data:
+        key = _rain_site_key(r)
+        if key is not None:
+            groups.setdefault((r["at_bkk"],) + key, []).append(r)
+    duplicates = []
+    for rows in groups.values():
+        if len(rows) < 2:
+            continue
+        rows = sorted(rows, key=lambda x: (str(x.get("measured_at") or ""), str(x["code"]).startswith("bma:")),
+                      reverse=True)
+        for extra in rows[1:]:
+            duplicates.append({"station": extra["code"], "kept": rows[0]["code"], "at_bkk": extra["at_bkk"]})
+            rep.flag(extra["code"], "DUPLICATE_SITE")
+    rep.add("no_duplicate_site", not duplicates, WARN,
+            "Each gauge appears once per hour (same name and coordinates under two codes)", duplicates)
+
+    bad_coord = sorted({r["code"] for r in data if not in_bangkok(r.get("lat"), r.get("lng"))}, key=str)
+    for code in bad_coord:
+        rep.flag(code, "BAD_COORDINATES")
+    rep.add("coordinates_in_bangkok", not bad_coord, WARN, "Station coordinates inside the Bangkok bbox", bad_coord)
+    return rep
+
+
 # --- dispatcher -------------------------------------------------------------
 
 def validate_envelope(env: Dict[str, Any], *, water_stations: List[Dict[str, Any]],
@@ -681,6 +789,8 @@ def validate_envelope(env: Dict[str, Any], *, water_stations: List[Dict[str, Any
         rep = validate_traffy(env, manifest)
     elif dtype == "popnix_roads":
         rep = validate_popnix_roads(env)
+    elif dtype == "popnix_rain":
+        rep = validate_popnix_rain(env)
     else:
         rep = Report(env if isinstance(env, dict) else {})
         rep.add("known_data_type", False, FAIL, f"Unknown data_type {dtype!r}")
