@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from src.validation.rules import (FAIL, PASS, WARN, POPNIX_FRAME_N,  # noqa: E402
-                                  validate_envelope, validate_popnix_roads)
+                                  validate_envelope, validate_popnix_rain,
+                                  validate_popnix_roads)
 
 FIXTURES = ROOT / "tests" / "fixtures" / "popnix"
 ROADS = FIXTURES / "popnix_roads_2026-10-03.json"
@@ -161,6 +162,92 @@ class TestPopnixRoadRules(unittest.TestCase):
         env = roads()
         self.assertEqual(env["frames_meta"]["n"], POPNIX_FRAME_N)
         self.assertTrue(all(r["values"] is None or len(r["values"]) == POPNIX_FRAME_N for r in env["data"]))
+
+
+RAIN = FIXTURES / "popnix_rain_2026-10-01.json"
+RAIN_DUP = FIXTURES / "popnix_rain_2026-11-28_duplicates.json"
+
+
+def rain(path=RAIN, **changes):
+    env = load(path)
+    env.update(changes)
+    return env
+
+
+def station(env, code):
+    return next(r for r in env["data"] if r["code"] == code)
+
+
+def check_rain(env):
+    return validate_popnix_rain(env).to_dict()
+
+
+class TestPopnixRainRules(unittest.TestCase):
+
+    def test_real_hour_warns_but_does_not_fail(self):
+        rep = check_rain(rain())
+        self.assertEqual(rep["status"], WARN)
+        self.assertEqual(rules_with(rep, FAIL), set())
+
+    def test_old_measurement_is_stale(self):
+        rep = check_rain(rain())
+        self.assertIn("freshness", rules_with(rep, WARN))
+        self.assertEqual(rep["record_flags"]["575572"], ["STALE_RAIN"])
+
+    def test_online_station_without_value_is_missing_not_zero(self):
+        rep = check_rain(rain())
+        self.assertIn("ONLINE_NO_VALUE", rep["record_flags"]["2072"])
+        self.assertNotIn("rain_non_negative", rules_with(rep, FAIL))
+
+    def test_duplicate_gauge_keeps_latest_copy(self):
+        rep = check_rain(rain(RAIN_DUP))
+        self.assertIn("no_duplicate_site", rules_with(rep, WARN))
+        self.assertEqual(rep["record_flags"]["528793"], ["DUPLICATE_SITE"])
+        self.assertEqual(rep["record_flags"]["528750"], ["DUPLICATE_SITE"])
+        self.assertNotIn("bma:RF.BKA.02", rep["record_flags"])
+
+    def test_bangbua_station_1_is_not_flagged(self):
+        rep = check_rain(rain())
+        self.assertNotIn("1", rep["record_flags"])
+
+    def test_negative_rain_fails(self):
+        env = rain()
+        station(env, "1")["r1h"] = -1
+        self.assertIn("rain_non_negative", rules_with(check_rain(env), FAIL))
+
+    def test_accumulation_order_warns(self):
+        env = rain()
+        station(env, "1").update(r1h=12.0, r3h=4.0, r24h=20.0)
+        rep = check_rain(env)
+        self.assertIn("rain_accumulation_order", rules_with(rep, WARN))
+        self.assertIn("INCONSISTENT_ACCUMULATION", rep["record_flags"]["1"])
+
+    def test_extreme_hourly_rain_warns(self):
+        env = rain()
+        station(env, "1").update(r1h=180.0, r3h=200.0, r24h=210.0)
+        self.assertIn("rain_plausible_max", rules_with(check_rain(env), WARN))
+
+    def test_duplicate_station_hour_fails(self):
+        env = rain()
+        env["data"].append(copy.deepcopy(station(env, "1")))
+        env["record_count"] = len(env["data"])
+        self.assertIn("unique_station_hour", rules_with(check_rain(env), FAIL))
+
+    def test_hour_outside_service_day_fails(self):
+        env = rain()
+        station(env, "1")["at_bkk"] = "2026-10-02 00:00"
+        self.assertIn("hour_inside_day", rules_with(check_rain(env), FAIL))
+
+    def test_full_day_with_too_few_hours_fails(self):
+        env = rain(hours_requested=[f"2026-10-01 {h:02d}:00" for h in range(24)],
+                   failed_hours=[f"2026-10-01 {h:02d}:00" for h in range(24) if h != 14])
+        rep = check_rain(env)
+        self.assertIn("hours_covered", rules_with(rep, FAIL))
+        self.assertIn("no_failed_hours", rules_with(rep, WARN))
+
+    def test_dispatcher_routes_popnix_rain(self):
+        rep = validate_envelope(rain(), water_stations=[], rain_stations=[])
+        self.assertEqual(rep["data_type"], "popnix_rain")
 
 
 if __name__ == "__main__":
