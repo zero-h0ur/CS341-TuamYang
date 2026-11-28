@@ -63,14 +63,14 @@ export class WaterLayer {
     this.rainIntensity = Math.max(0, Math.min(150, rainVisualMmHr));
   }
 
-  update(elapsedSec) {
+  update(elapsedSec, still = false) {
     // Smooth interpolation along Y
-    this.currentY += (this.targetY - this.currentY) * 0.12;
+    this.currentY += (this.targetY - this.currentY) * (still ? 1 : 0.12);
     const bedY = -1.65;
 
     // Color shifts from clear canal blue to muddy teal-amber on overflow
     const targetColor = this.overtopped ? new THREE.Color(0x0d9488) : new THREE.Color(0x0ea5e9);
-    this.surfaceMat.color.lerp(targetColor, 0.08);
+    this.surfaceMat.color.lerp(targetColor, still ? 1 : 0.08);
 
     // Update canal surface & volume
     this.canalMesh.position.y = this.currentY;
@@ -79,7 +79,7 @@ export class WaterLayer {
     this.canalVol.position.y = bedY + canalDepth / 2;
 
     // Subtle vertex ripple scaled by rain
-    const amp = 0.012 + (this.rainIntensity / 150) * 0.025;
+    const amp = still ? 0 : 0.012 + (this.rainIntensity / 150) * 0.025;
     const pos = this.canalGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);

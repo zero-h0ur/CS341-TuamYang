@@ -1,242 +1,117 @@
 import React from "react";
-import { BarChart3, Info, AlertCircle, Droplets, FileText } from "lucide-react";
-import { describeBaselineComparison, formatTierEvidence } from "../domain/riskEvaluator.js";
-import { canDriveSceneAndTier } from "../domain/dataStatus.js";
+import { ArrowLeft, CalendarDays } from "lucide-react";
+import MiniContextMap from "./MiniContextMap.jsx";
+import { eventDates } from "../StoryPages.jsx";
 
-const TIER_ORDER = ["CRITICAL_OVERFLOW", "HIGH_ALERT", "WATCH", "NORMAL", "NO_TELEMETRY"];
-
-export default function EvidencePanel({
-  meta,
-  station,
-  replay,
-  currentHour,
-  activeTier,
-  activeFreeboardCm,
-  dataStatus,
-  appMode,
-}) {
-  const tierMetaMap = Object.fromEntries(meta.risk_tiers.map((t) => [t.id, t]));
-  const evidence = formatTierEvidence(activeTier.id, replay.tier_summary, meta.scope);
-  const baselineText = describeBaselineComparison(
-    activeFreeboardCm,
-    station.baseline_percentiles,
-    dataStatus
+function ReportShare({ title, result }) {
+  return (
+    <div className="report-share">
+      <h3>{title}</h3>
+      <p className="ratio">
+        <strong>{result.flood_reports}</strong>
+        <span>จาก {result.total_reports} รายงาน</span>
+      </p>
+      {result.has_enough_n ? (
+        <p className="share-detail">{result.flood_ratio_pct.toFixed(2)}% จากช่วง {result.hours_total} ชั่วโมง</p>
+      ) : (
+        <p className="share-detail share-limited">รายงานต่ำกว่าเกณฑ์เปรียบเทียบ <span>ในช่วง {result.hours_total} ชั่วโมง</span></p>
+      )}
+    </div>
   );
-  const ovCmp = replay.overflow_vs_non_overflow;
-  const comp = station.event_completeness;
-  const base = station.baseline_percentiles;
+}
+
+export default function EvidencePanel({ bundle, sourceHour }) {
+  const { meta, station, replay, khwaengMap } = bundle;
+  const comparison = replay.overflow_vs_non_overflow;
+  const completeness = station.event_completeness;
+  const baseline = station.baseline_percentiles;
+  const replayHref = replay.timeline[sourceHour] ? "#/replay?hour=" + sourceHour : "#/replay";
+  const dateLabel = (date) => replay.timeline.find((hour) => hour.dt === date)?.label_th.split(" 00:00")[0] ?? date;
 
   return (
-    <section className="panel-card evidence-panel">
-      <div className="panel-header">
-        <div>
-          <span className="section-tag tag-real">ข้อมูลจริงจาก Pipeline</span>
-          <h2>หลักฐานจากเหตุการณ์ 24–26 ก.ย. 2569 — แขวง{meta.scope.khwaeng}</h2>
+    <div className="inner-page analysis-page">
+      <header className="page-heading">
+        <h1>ผลวิเคราะห์</h1>
+        <p>เปรียบเทียบรายงานน้ำท่วมในช่วงที่ระดับน้ำคลองอยู่เหนือและใต้ขอบตลิ่ง</p>
+        <p className="page-date"><CalendarDays size={17} aria-hidden="true" /> {eventDates} · แขวง{meta.scope.khwaeng}</p>
+      </header>
+      <section className="analysis-result" aria-labelledby="report-comparison">
+        <h2 id="report-comparison">มีรายงานน้ำท่วมในช่วงไหน</h2>
+        <p>ตัวเลขแสดงจำนวนเรื่องที่เข้าข่ายน้ำท่วม เทียบกับรายงาน Traffy ทั้งหมดในแต่ละกลุ่ม</p>
+        <div className="share-grid">
+          <ReportShare title="น้ำถึงขอบตลิ่งหรือสูงกว่า" result={comparison.overflow} />
+          <ReportShare title="น้ำต่ำกว่าขอบตลิ่ง" result={comparison.non_overflow} />
         </div>
-        <span
-          className="tier-pill"
-          style={{ backgroundColor: activeTier.color }}
-        >
-          {activeTier.label_th}
-        </span>
-      </div>
-
-      {/* Current Hour / Active Telemetry Summary */}
-      <div className="metric-grid">
-        <div className="metric-box">
-          <span className="metric-label">สถานีตรวจวัด (น้ำ &amp; ฝน)</span>
-          <strong className="metric-value-sm">{station.station_name_th} (ID {station.api_station_id})</strong>
-          <span className="metric-sub">{station.location_note}</span>
+        <div className="evidence-note">
+          <p><strong>อ่านตัวเลขอย่างไร</strong> กลุ่มที่น้ำต่ำกว่าขอบตลิ่งมีเพียง {comparison.non_overflow.total_reports} รายงาน
+            จึงต่ำกว่าเกณฑ์ขั้นต่ำ {meta.min_sample_thresholds.min_reports_for_ratio} รายงานที่ทีมใช้ในการเปรียบเทียบ</p>
+          <p>ฝนและระดับน้ำคลองเปลี่ยนพร้อมกันในช่วงเหตุการณ์ ข้อมูลชุดนี้จึงยังแยกผลของทั้งสองปัจจัยไม่ได้</p>
         </div>
-
-        <div className="metric-box">
-          <span className="metric-label">ระยะพ้นตลิ่ง {appMode === "whatif" ? "(ค่าทดลองสมมติ)" : "(ต่ำสุดในชั่วโมง)"}</span>
-          <strong className="metric-value">
-            {canDriveSceneAndTier(dataStatus) && activeFreeboardCm !== null
-              ? `${activeFreeboardCm > 0 ? "+" : ""}${activeFreeboardCm.toFixed(1)} ซม.`
-              : "ไม่มีข้อมูล"}
-          </strong>
-          <span className="metric-sub">
-            ตลิ่ง {station.min_bank_msl.toFixed(2)} m MSL
-            {appMode === "replay" && currentHour
-              ? ` · ${currentHour.label_th} (${currentHour.readings_count}/6 ช่อง)`
-              : ""}
-          </span>
-        </div>
-
-        <div className="metric-box">
-          <span className="metric-label">รายงาน Traffy ในชั่วโมงนี้</span>
-          <strong className="metric-value">
-            {currentHour ? `${currentHour.flood_reports}/${currentHour.total_reports}` : "—"}
-          </strong>
-          <span className="metric-sub">
-            {currentHour
-              ? currentHour.total_reports === 0
-                ? "0 รายงาน (ไม่มีการแจ้งเหตุในชั่วโมงนี้)"
-                : `น้ำท่วม ${currentHour.flood_reports} · ไม่แน่ชัด ${currentHour.uncertain_reports}`
-              : ""}
-          </span>
-        </div>
-
-        <div className="metric-box">
-          <span className="metric-label">ฝนรายวัน ({currentHour?.dt || "24–26 ก.ย."})</span>
-          <strong className="metric-value">
-            {currentHour?.rainfall_daily_mm !== null && currentHour?.rainfall_daily_mm !== undefined
-              ? `${currentHour.rainfall_daily_mm.toFixed(1)} มม./วัน`
-              : "ไม่มีข้อมูล"}
-          </strong>
-          <span className="metric-sub">ยังไม่ยืนยันเวลาตัดรอบวัน (ไม่สรุป lag)</span>
-        </div>
-      </div>
-
-      {/* Active Tier Empirical Evidence Box */}
-      <div className="callout-box">
-        <div className="callout-title">
-          <BarChart3 size={16} />
-          <span>หลักฐานในระดับ "{activeTier.label_th}" ({activeTier.range_th})</span>
-        </div>
-        <p className="callout-headline">{evidence.headlineTh}</p>
-        <p className="callout-detail">{evidence.detailTh}</p>
-        <p className="callout-baseline">
-          <Droplets size={14} className="inline-icon" /> {baselineText}
-        </p>
-      </div>
-
-      {/* Overflow vs Non-Overflow Comparison */}
-      <div className="subsection">
-        <h3>เปรียบเทียบช่วงล้นตลิ่ง vs ช่วงไม่ล้นตลิ่ง (กริดเต็ม 71 ชม. ไม่รวม NO_TELEMETRY 1 ชม.)</h3>
-        <div className="compare-grid">
-          <div className="compare-card compare-overflow">
-            <span className="compare-label">ช่วงล้นตลิ่ง (≤ 0 ซม.)</span>
-            <strong>
-              {ovCmp.overflow.has_enough_n
-                ? `${ovCmp.overflow.flood_ratio_pct}%`
-                : "ยังสรุปไม่ได้"}
-            </strong>
-            <span className="compare-n">
-              {ovCmp.overflow.flood_reports}/{ovCmp.overflow.total_reports} รายงาน · {ovCmp.overflow.hours_total} ชม. (0 รายงาน {ovCmp.overflow.hours_zero_reports} ชม.)
-            </span>
-          </div>
-
-          <div className="compare-card compare-non-overflow">
-            <span className="compare-label">ช่วงไม่ล้นตลิ่ง (WATCH + HIGH_ALERT + NORMAL)</span>
-            <strong>
-              {ovCmp.non_overflow.has_enough_n
-                ? `${ovCmp.non_overflow.flood_ratio_pct}%`
-                : "ยังสรุปไม่ได้ (n น้อย)"}
-            </strong>
-            <span className="compare-n">
-              {ovCmp.non_overflow.flood_reports}/{ovCmp.non_overflow.total_reports} รายงาน (ไม่แน่ชัด {ovCmp.non_overflow.uncertain_reports}) · {ovCmp.non_overflow.hours_total} ชม. (0 รายงาน {ovCmp.non_overflow.hours_zero_reports} ชม.)
-            </span>
-          </div>
-        </div>
-        <p className="confounding-warning">
-          <AlertCircle size={14} className="inline-icon" />{" "}
-          <strong>ข้อจำกัดสำคัญ:</strong> {ovCmp.confounding_note} — ข้อมูลนี้มาจากแขวงเดียว ({meta.scope.khwaeng}) และเหตุการณ์พายุเดียว (24–26 ก.ย. 2569) รายงาน Traffy เป็นเพียงคำร้องที่ประชาชนแจ้ง ไม่ใช่ทุกจุดที่ท่วมจริง
-        </p>
-      </div>
-
-      {/* Full 72-hour Tier Table */}
-      <div className="subsection">
-        <h3>ตารางสรุปรายระดับความเสี่ยง (กริดเต็ม 72 ชม.)</h3>
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>ระดับ (เกณฑ์จาก Pipeline)</th>
-                <th>ชม. (มีรายงาน / 0)</th>
-                <th>น้ำท่วม / ทั้งหมด (n)</th>
-                <th>สัดส่วน</th>
-              </tr>
-            </thead>
-            <tbody>
-              {TIER_ORDER.map((tid) => {
-                const row = replay.tier_summary[tid];
-                const tMeta = tierMetaMap[tid];
-                if (!row || !tMeta) return null;
-                return (
-                  <tr key={tid} className={activeTier.id === tid ? "row-active" : ""}>
-                    <td>
-                      <span className="dot" style={{ backgroundColor: tMeta.color }} />
-                      {tMeta.label_th}
-                    </td>
-                    <td>
-                      {row.hours_total} ({row.hours_with_reports}/{row.hours_zero_reports})
-                    </td>
-                    <td>
-                      {row.flood_reports}/{row.total_reports}
-                      {row.uncertain_reports > 0 ? ` (ไม่แน่ชัด ${row.uncertain_reports})` : ""}
-                    </td>
-                    <td>
-                      {tid === "NO_TELEMETRY"
-                        ? "แยกออก"
-                        : row.has_enough_n
-                          ? `${row.flood_ratio_pct}%`
-                          : "ยังสรุปไม่ได้"}
-                    </td>
+      </section>
+      <section className="analysis-details" aria-labelledby="details-heading">
+        <h2 id="details-heading">ข้อมูลประกอบ</h2>
+        <details className="disclosure">
+          <summary>ดูฝนและจำนวนรายงานรายวัน</summary>
+          <div className="table-scroll">
+            <table>
+              <caption className="sr-only">ปริมาณฝนและรายงาน Traffy รายวัน</caption>
+              <thead><tr><th scope="col">วันที่</th><th scope="col">ฝนรวม</th><th scope="col">น้ำท่วม / ทั้งหมด</th></tr></thead>
+              <tbody>
+                {replay.daily_summary.map((day) => (
+                  <tr key={day.dt}>
+                    <th scope="row">{dateLabel(day.dt)}</th>
+                    <td>{Number.isFinite(day.rainfall_daily_mm) ? day.rainfall_daily_mm.toFixed(1) + " มม." : "ไม่มีข้อมูล"}</td>
+                    <td>{day.flood_reports} / {day.total_reports}</td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="subtle">ฝนเป็นยอดรวมรายวัน เวลาของ Traffy คือเวลาที่ประชาชนส่งรายงาน</p>
+        </details>
+        <details className="disclosure">
+          <summary>ดูจำนวนรายงานแยกตามระดับน้ำ</summary>
+          <p className="subtle">ระยะเทียบขอบตลิ่งใช้ระดับน้ำสูงสุดที่วัดได้ในแต่ละชั่วโมง</p>
+          <div className="table-scroll">
+            <table>
+              <caption className="sr-only">รายงาน Traffy แยกตามระดับน้ำคลอง</caption>
+              <thead><tr><th scope="col">ระดับน้ำ</th><th scope="col">ชั่วโมง</th><th scope="col">น้ำท่วม / ทั้งหมด</th></tr></thead>
+              <tbody>
+                {[
+                  ["CRITICAL_OVERFLOW", "ถึงขอบตลิ่งหรือสูงกว่า"],
+                  ["HIGH_ALERT", "ต่ำกว่าไม่เกิน 50 ซม."],
+                  ["WATCH", "ต่ำกว่ามากกว่า 50 ถึง 100 ซม."],
+                  ["NORMAL", "ต่ำกว่ามากกว่า 100 ซม."],
+                  ["NO_TELEMETRY", "ไม่มีข้อมูลระดับน้ำ"],
+                ].map(([id, label]) => {
+                  const group = replay.tier_summary[id];
+                  return <tr key={id}><th scope="row">{label}</th><td>{group.hours_total}</td><td>{group.flood_reports} / {group.total_reports}</td></tr>;
+                })}
+              </tbody>
+            </table>
+          </div>
+        </details>
+        <details className="disclosure">
+          <summary>ดูที่มาของข้อมูลและช่วงที่ขาดหาย</summary>
+          <ul className="source-list">
+            <li><strong>ThaiWater</strong> สถานี{station.station_name_th} ({station.tele_station_oldcode})
+              มีข้อมูลระดับน้ำ {completeness.valid_10min_slots} จาก {completeness.expected_10min_slots} จุดวัดทุก 10 นาทีในช่วงเหตุการณ์
+              ช่วงอ้างอิง {baseline.label_th.replace("ช่วงอ้างอิง ", "")} มี {baseline.n_readings.toLocaleString("th-TH")} ค่าที่ใช้ได้</li>
+            <li><strong>Traffy Fondue</strong> มี {replay.total_reports} รายงานในชุดที่ใช้วิเคราะห์
+              ระบบจัดเป็นน้ำท่วม {replay.total_flood_reports} รายงานจากข้อความแจ้งเหตุ</li>
+            <li>การเปรียบเทียบระดับน้ำกับ Traffy เว้น {comparison.excluded_no_telemetry_hours} ชั่วโมง
+              ที่ไม่มีข้อมูลระดับน้ำ ซึ่งมี Traffy {comparison.excluded_no_telemetry_reports} รายงาน</li>
+            <li>ผลนี้ครอบคลุมเหตุการณ์สามวันในแขวงอนุสาวรีย์ จำนวนรายงานขึ้นอยู่กับการแจ้งเหตุของประชาชน</li>
+          </ul>
+        </details>
+        <details className="disclosure">
+          <summary>ดูตำแหน่งสถานีและจุดเฉลี่ยรายงาน</summary>
+          <MiniContextMap khwaengMap={khwaengMap} />
+        </details>
+      </section>
+      <div className="page-next">
+        <a className="text-link" href={replayHref}><ArrowLeft size={17} aria-hidden="true" /> กลับไปดูเหตุการณ์ย้อนหลัง</a>
       </div>
-
-      {/* Daily Summary Table */}
-      <div className="subsection">
-        <h3>สรุปรายวันในเหตุการณ์ (24–26 ก.ย. 2569 เวลาไทย)</h3>
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>วันที่</th>
-                <th>ข้อมูลน้ำ / ล้น</th>
-                <th>ตลิ่งต่ำสุด</th>
-                <th>ฝนรายวัน*</th>
-                <th>Traffy น้ำท่วม/ทั้งหมด</th>
-              </tr>
-            </thead>
-            <tbody>
-              {replay.daily_summary.map((d) => (
-                <tr key={d.dt}>
-                  <td>{d.dt}</td>
-                  <td>{d.hours_with_wl}/24 ชม. (ล้น {d.hours_overflow})</td>
-                  <td>
-                    {d.min_freeboard_m !== null
-                      ? `${d.min_freeboard_m > 0 ? "+" : ""}${(d.min_freeboard_m * 100).toFixed(1)} ซม.`
-                      : "—"}
-                  </td>
-                  <td>{d.rainfall_daily_mm !== null ? `${d.rainfall_daily_mm.toFixed(1)} มม.` : "—"}</td>
-                  <td>
-                    {d.flood_reports}/{d.total_reports}{" "}
-                    {d.has_enough_n ? `(${d.flood_ratio_pct}%)` : "(n น้อย)"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="footnote">*{meta.rain_daily_note}</p>
-      </div>
-
-      {/* Data Completeness, Aggregation & Baseline Reference */}
-      <div className="subsection meta-details">
-        <h3><FileText size={14} className="inline-icon" /> ความครบถ้วนข้อมูลและช่วงอ้างอิงปกติ</h3>
-        <ul>
-          <li>
-            <strong>ความครบถ้วนสถานี 1 ช่วงเหตุการณ์:</strong> {comp.valid_10min_slots}/{comp.expected_10min_slots} ช่อง 10 นาที ({comp.completeness_pct}%) · มีข้อมูล {comp.hours_with_telemetry}/{comp.expected_hours} ชม. (ขาดช่วง 26 ก.ย. 22:10–23:50 น.)
-          </li>
-          <li>
-            <strong>วิธีรวมระยะพ้นตลิ่งรายชั่วโมง:</strong> {meta.waterlevel_aggregation_method}
-          </li>
-          <li>
-            <strong>ค่าปกติ ({base.label_th}, สถานี 1):</strong> P25 = +{base.freeboard_cm.p25} ซม., P50 = +{base.freeboard_cm.p50} ซม., P90 = +{base.freeboard_cm.p90} ซม. (n = {base.n_readings.toLocaleString()}/{base.expected_slots.toLocaleString()} ช่อง 10 นาที, {base.completeness_pct}%)
-          </li>
-          <li>
-            <Info size={13} className="inline-icon" /> <strong>การตัดขอบเขตเวลา:</strong> 24–26 ก.ย. 2569 เวลาไทย ({meta.event_window.start_utc} ถึง {meta.event_window.end_utc})
-          </li>
-        </ul>
-      </div>
-    </section>
+    </div>
   );
 }

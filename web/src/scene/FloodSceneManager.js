@@ -7,7 +7,7 @@ import { RainSystem } from "./RainSystem.js";
 import { DamageHighlighter } from "./DamageHighlighter.js";
 
 const CAMERA_PRESETS = {
-  overview: { pos: [8.8, 6.2, 10.6], target: [0.0, 1.2, 0.5] },
+  overview: { pos: [12.1, 8.9, 15.1], target: [0.0, 1.3, 0.6] },
   interior: { pos: [4.2, 2.2, 4.6], target: [-0.4, 0.85, -1.6] },
   canal: { pos: [6.4, 1.8, 6.8], target: [1.5, 0.1, 3.2] },
 };
@@ -17,13 +17,14 @@ export class FloodSceneManager {
     this.container = container;
     this.disposed = false;
     this.clock = new THREE.Clock();
+    this.reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
     const width = container.clientWidth || 640;
     const height = container.clientHeight || 420;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0f172a);
-    this.scene.fog = new THREE.FogExp2(0x0f172a, 0.018);
+    this.scene.background = new THREE.Color(0xe5eee4);
+    this.scene.fog = new THREE.FogExp2(0xe5eee4, 0.018);
 
     this.camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
     this.camera.position.set(...CAMERA_PRESETS.overview.pos);
@@ -36,7 +37,7 @@ export class FloodSceneManager {
     container.appendChild(this.renderer.domElement);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
+    this.controls.enableDamping = !this.reducedMotion.matches;
     this.controls.dampingFactor = 0.08;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
     this.controls.minDistance = 4.5;
@@ -44,7 +45,7 @@ export class FloodSceneManager {
     this.controls.target.set(...CAMERA_PRESETS.overview.target);
 
     // Lighting
-    this.ambient = new THREE.AmbientLight(0xcbd5e1, 0.8);
+    this.ambient = new THREE.AmbientLight(0xe5eee4, 0.95);
     this.scene.add(this.ambient);
 
     this.sun = new THREE.DirectionalLight(0xfffbeb, 1.35);
@@ -59,7 +60,7 @@ export class FloodSceneManager {
     this.sun.shadow.camera.bottom = -10;
     this.scene.add(this.sun);
 
-    this.fill = new THREE.DirectionalLight(0x38bdf8, 0.35);
+    this.fill = new THREE.DirectionalLight(0xc9e1ec, 0.3);
     this.fill.position.set(-8, 5, -6);
     this.scene.add(this.fill);
 
@@ -116,9 +117,10 @@ export class FloodSceneManager {
     if (this.disposed) return;
     this._raf = requestAnimationFrame(() => this._animate());
     const dt = this.clock.getDelta();
-    const elapsed = this.clock.elapsedTime;
-    this.water.update(elapsed);
-    this.rain.update(dt);
+    const still = this.reducedMotion.matches;
+    const elapsed = still ? 0 : this.clock.elapsedTime;
+    this.water.update(elapsed, still);
+    if (!still) this.rain.update(dt);
     this.highlighter.update(elapsed);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);

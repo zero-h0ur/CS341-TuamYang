@@ -52,3 +52,12 @@ export function resolveDataStatus({
 export function canDriveSceneAndTier(dataStatus) {
   return dataStatus === DATA_STATUSES.NORMAL;
 }
+
+export function hasUsableCanalReading(hour, station) {
+  return station.usable_for_freeboard !== false
+    && Number.isFinite(hour?.min_freeboard_cm)
+    && canDriveSceneAndTier(resolveDataStatus({
+      minFreeboardM: hour.min_freeboard_m,
+      explicitStatus: hour.data_status,
+    }));
+}
