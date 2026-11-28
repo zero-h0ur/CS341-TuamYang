@@ -1,8 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: >
-  CS341-TuamYang Bangkok Flood Risk Data Pipeline (Issue #11 v2.1 + PR #12).
-  Deploys S3 Data Bucket, ThaiWater & Traffy Ingestion Lambdas, EventBridge Schedules,
+  CS341-TuamYang Bangkok Flood Risk Data Pipeline (Issue #11 + #12 + #26).
+  Deploys S3 Data Bucket, ThaiWater, Traffy & POPNIX Ingestion Lambdas, EventBridge Schedules,
   and the Step Functions Validation/Orchestration Pipeline.
 
 Metadata:
@@ -264,6 +264,84 @@ Resources:
                     - Bucket: !If [ShouldCreateDataBucket, !Ref DataBucket, !Ref DataBucketName]
 
   # ---------------------------------------------------------------------------
+  # POPNIX Flood Ingestion Lambda + Daily Schedule + LogGroup + Least-privilege Role
+  # ---------------------------------------------------------------------------
+  IngestPopnixFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub tuamyang-${Stage}-ingest-popnix
+      Description: Ingests daily closed-day Bangkok POPNIX road flood depth frames and hourly rain snapshots
+      Handler: src.ingest_popnix.lambda_handler
+      CodeUri: .aws-sam/stage/popnix/
+      Runtime: python3.12
+      Timeout: 300
+      MemorySize: 256
+      Environment:
+        Variables:
+          STORAGE_BACKEND: s3
+          S3_BUCKET_NAME: !If [ShouldCreateDataBucket, !Ref DataBucket, !Ref DataBucketName]
+      Role: !If
+        - UseExistingRole
+        - !Sub "arn:aws:iam::${AWS::AccountId}:role/${ExistingRoleName}"
+        - !GetAtt IngestPopnixFunctionRole.Arn
+      Events:
+        PopnixDailySchedule:
+          Type: Schedule
+          Properties:
+            Name: !Sub tuamyang-${Stage}-popnix-daily
+            Description: Ingest yesterday in Bangkok at 00:30 Asia/Bangkok (17:30 UTC)
+            Schedule: cron(30 17 * * ? *)
+            State: ENABLED
+            Input: '{"dataset":"all","storage_backend":"s3"}'
+
+  IngestPopnixFunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/tuamyang-${Stage}-ingest-popnix
+      RetentionInDays: 30
+
+  IngestPopnixFunctionRole:
+    Type: AWS::IAM::Role
+    Condition: CreateCustomRoles
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: lambda.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: popnix-ingest-s3
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub
+                  - "arn:aws:s3:::${Bucket}"
+                  - Bucket: !If [ShouldCreateDataBucket, !Ref DataBucket, !Ref DataBucketName]
+                Condition:
+                  StringLike:
+                    "s3:prefix":
+                      - "incoming/popnix"
+                      - "incoming/popnix/*"
+                      - "raw/popnix"
+                      - "raw/popnix/*"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource:
+                  - !Sub
+                    - "arn:aws:s3:::${Bucket}/incoming/popnix/*"
+                    - Bucket: !If [ShouldCreateDataBucket, !Ref DataBucket, !Ref DataBucketName]
+                  - !Sub
+                    - "arn:aws:s3:::${Bucket}/raw/popnix/*"
+                    - Bucket: !If [ShouldCreateDataBucket, !Ref DataBucket, !Ref DataBucketName]
+
+  # ---------------------------------------------------------------------------
   # Orchestration + Validation Pipeline (Issue #1 / PR #12)
   # Matches docs/orchestration_validation.md snippet
   # ---------------------------------------------------------------------------
@@ -417,6 +495,10 @@ Outputs:
   IngestTraffyFunctionArn:
     Description: ARN of the Traffy Ingestion Lambda Function
     Value: !GetAtt IngestTraffyFunction.Arn
+
+  IngestPopnixFunctionArn:
+    Description: ARN of the POPNIX Ingestion Lambda Function
+    Value: !GetAtt IngestPopnixFunction.Arn
 
   PipelineStepFunctionArn:
     Condition: HasStateMachineDefinition

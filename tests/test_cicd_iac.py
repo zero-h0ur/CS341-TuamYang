@@ -13,6 +13,9 @@ class TestStageLambda(unittest.TestCase):
     """Seam A: scripts.stage_lambda.stage_all public interface and .gitignore."""
 
     def test_stage_all_creates_thaiwater_and_traffy_bundles_cleanly(self):
+        import os
+        import subprocess
+        import sys
         from scripts.stage_lambda import stage_all
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -26,8 +29,10 @@ class TestStageLambda(unittest.TestCase):
 
             thaiwater_dir = stage_root / "thaiwater"
             traffy_dir = stage_root / "traffy"
+            popnix_dir = stage_root / "popnix"
             self.assertTrue(thaiwater_dir.is_dir())
             self.assertTrue(traffy_dir.is_dir())
+            self.assertTrue(popnix_dir.is_dir())
 
             # ThaiWater bundle must include src/ (including src/validation/), config/, reference/
             self.assertTrue((thaiwater_dir / "src" / "ingest_thaiwater.py").is_file())
@@ -45,9 +50,28 @@ class TestStageLambda(unittest.TestCase):
             )
             self.assertEqual(staged_traffy_files, sorted(TRAFFY_FILES))
 
-            # Forbidden paths/artifacts must never appear in either bundle
+            # POPNIX bundle must contain the exact transitive closure required by src.ingest_popnix
+            expected_popnix_files = [
+                "config/__init__.py",
+                "config/config.py",
+                "config/popnix.py",
+                "src/__init__.py",
+                "src/ingest_popnix.py",
+                "src/popnix_client.py",
+                "src/storage.py",
+                "src/utils/__init__.py",
+                "src/utils/logger.py",
+            ]
+            staged_popnix_files = sorted(
+                p.relative_to(popnix_dir).as_posix()
+                for p in popnix_dir.rglob("*")
+                if p.is_file()
+            )
+            self.assertEqual(staged_popnix_files, expected_popnix_files)
+
+            # Forbidden paths/artifacts must never appear in any bundle produced by stage_all
             forbidden_top_dirs = {"data", ".git", "evidence", "tests", "docs", "dist"}
-            for bundle_dir in (thaiwater_dir, traffy_dir):
+            for bundle_dir in (thaiwater_dir, traffy_dir, popnix_dir):
                 top_names = {p.name for p in bundle_dir.iterdir()}
                 self.assertTrue(
                     top_names.isdisjoint(forbidden_top_dirs),
@@ -58,8 +82,38 @@ class TestStageLambda(unittest.TestCase):
                     self.assertNotEqual(path.name, "__pycache__")
                     self.assertNotIn(path.suffix, {".pyc", ".pyo"})
 
+            # Verify src.ingest_popnix.lambda_handler imports cleanly from isolated staged bundle
+            env = {
+                k: v for k, v in os.environ.items() if k != "PYTHONPATH"
+            }
+            env["AWS_LAMBDA_FUNCTION_NAME"] = "tuamyang-prod-ingest-popnix"
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    "-X",
+                    "utf8",
+                    "-I",
+                    "-c",
+                    "import sys; sys.path.insert(0, '.'); "
+                    "from src.ingest_popnix import lambda_handler; "
+                    "assert callable(lambda_handler)",
+                ],
+                cwd=str(popnix_dir),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(
+                proc.returncode,
+                0,
+                f"Isolated import from staged popnix bundle failed:\n{proc.stderr}",
+            )
+
             self.assertIn("thaiwater", summary)
             self.assertIn("traffy", summary)
+            self.assertIn("popnix", summary)
 
     def test_gitignore_excludes_aws_sam_directory(self):
         gitignore_text = (PROJECT_ROOT / ".gitignore").read_text(encoding="utf-8")
@@ -108,6 +162,9 @@ class TestSamTemplateContract(unittest.TestCase):
             "IngestTraffyFunction:",
             "IngestTraffyFunctionLogGroup:",
             "IngestTraffyFunctionRole:",
+            "IngestPopnixFunction:",
+            "IngestPopnixFunctionLogGroup:",
+            "IngestPopnixFunctionRole:",
             "PipelineStepFunction:",
             "PipelineStepFunctionLogGroup:",
             "PipelineStateMachine:",
@@ -123,12 +180,14 @@ class TestSamTemplateContract(unittest.TestCase):
             "tuamyang-${Stage}-data-${AWS::AccountId}",
             "tuamyang-${Stage}-ingest-thaiwater",
             "tuamyang-${Stage}-ingest-traffy",
+            "tuamyang-${Stage}-ingest-popnix",
             "tuamyang-${Stage}-pipeline-step",
             "tuamyang-${Stage}-pipeline",
             "tuamyang-${Stage}-thaiwater-waterlevel-15min",
             "tuamyang-${Stage}-thaiwater-rain-1hr",
             "tuamyang-${Stage}-traffy-daily",
             "tuamyang-${Stage}-traffy-hourly",
+            "tuamyang-${Stage}-popnix-daily",
             "tuamyang-${Stage}-pipeline-incoming",
         )
         for name in normalized_names:
@@ -140,6 +199,70 @@ class TestSamTemplateContract(unittest.TestCase):
         # Verify no hardcoded 12-digit AWS account IDs
         import re
         self.assertIsNone(re.search(r"\b\d{12}\b", self.text))
+
+    def _extract_resource_block(self, logical_id: str) -> str:
+        import re
+
+        pattern = re.compile(
+            rf"^  {re.escape(logical_id)}:\r?\n((?:    .*\r?\n|[ \t]*\r?\n)*)",
+            re.MULTILINE,
+        )
+        matches = pattern.findall(self.text)
+        self.assertEqual(
+            len(matches), 1, f"Expected exactly 1 resource block for {logical_id}, got {len(matches)}"
+        )
+        return pattern.search(self.text).group(0)
+
+    def test_ingest_popnix_function_schedule_and_least_privilege_iam_contract(self):
+        fn_block = self._extract_resource_block("IngestPopnixFunction")
+        self.assertIn("FunctionName: !Sub tuamyang-${Stage}-ingest-popnix", fn_block)
+        self.assertIn("Handler: src.ingest_popnix.lambda_handler", fn_block)
+        self.assertIn("CodeUri: .aws-sam/stage/popnix/", fn_block)
+        self.assertIn("Runtime: python3.12", fn_block)
+        self.assertIn("Timeout: 300", fn_block)
+        self.assertIn("MemorySize: 256", fn_block)
+        self.assertIn("STORAGE_BACKEND: s3", fn_block)
+        self.assertIn("UseExistingRole", fn_block)
+        self.assertIn("!GetAtt IngestPopnixFunctionRole.Arn", fn_block)
+        self.assertIn("Name: !Sub tuamyang-${Stage}-popnix-daily", fn_block)
+        self.assertIn("Schedule: cron(30 17 * * ? *)", fn_block)
+        self.assertIn("State: ENABLED", fn_block)
+        self.assertIn('Input: \'{"dataset":"all","storage_backend":"s3"}\'', fn_block)
+
+        log_block = self._extract_resource_block("IngestPopnixFunctionLogGroup")
+        self.assertIn("LogGroupName: !Sub /aws/lambda/tuamyang-${Stage}-ingest-popnix", log_block)
+        self.assertIn("RetentionInDays: 30", log_block)
+
+        role_block = self._extract_resource_block("IngestPopnixFunctionRole")
+        self.assertIn("Condition: CreateCustomRoles", role_block)
+        self.assertNotIn("RoleName:", role_block)
+        self.assertIn("s3:ListBucket", role_block)
+        self.assertIn("s3:prefix", role_block)
+        self.assertIn("s3:GetObject", role_block)
+        self.assertIn("s3:PutObject", role_block)
+        self.assertIn("arn:aws:s3:::${Bucket}/raw/popnix/*", role_block)
+        self.assertIn("arn:aws:s3:::${Bucket}/incoming/popnix/*", role_block)
+
+        # Must NEVER grant broad bucket-wide prefixes or other pipeline zones
+        for forbidden_scope in (
+            "arn:aws:s3:::${Bucket}/incoming/*",
+            "arn:aws:s3:::${Bucket}/raw/*",
+            "arn:aws:s3:::${Bucket}/checkpoints/*",
+            "arn:aws:s3:::${Bucket}/staged/*",
+            "arn:aws:s3:::${Bucket}/processed/*",
+            "arn:aws:s3:::${Bucket}/trusted/*",
+            "arn:aws:s3:::${Bucket}/quarantine/*",
+        ):
+            self.assertNotIn(
+                forbidden_scope,
+                role_block,
+                f"IngestPopnixFunctionRole must not grant access to {forbidden_scope}",
+            )
+
+        # Outputs & untouched pipeline incoming trigger
+        self.assertIn("IngestPopnixFunctionArn:", self.text)
+        rule_block = self._extract_resource_block("PipelineIncomingRule")
+        self.assertIn("key: [{prefix: incoming/}]", rule_block)
 
 
 class TestSamConfigContract(unittest.TestCase):
@@ -234,6 +357,7 @@ class TestCiWorkflowContract(unittest.TestCase):
         self.assertIn("./tests/test_deploy_traffy.ps1", text)
         self.assertIn("python -X utf8 -m scripts.package_traffy", text)
         self.assertIn("python -X utf8 scripts/stage_lambda.py", text)
+        self.assertIn(".aws-sam/stage/popnix/data", text)
         self.assertIn("sam validate", text)
         self.assertIn("sam build", text)
 
@@ -292,6 +416,8 @@ class TestCdProdWorkflowContract(unittest.TestCase):
         self.assertIn("--no-confirm-changeset", text)
         self.assertIn("--no-fail-on-empty-changeset", text)
         self.assertIn("--invocation-type DryRun", text)
+        self.assertIn("tuamyang-prod-ingest-popnix", text)
+        self.assertIn("tuamyang-prod-popnix-daily", text)
         self.assertIn("ENABLED", text)
 
         # Hard safety rules
@@ -344,6 +470,7 @@ class TestCicdDocsContract(unittest.TestCase):
             "AWS_DEPLOYER_ROLE_ARN",
             "AWS_CFN_EXECUTION_ROLE_ARN",
             "CreateOidcProvider=false",
+            "tuamyang-prod-ingest-popnix",
             "cicd_team_guide.md",
         ):
             self.assertIn(term, setup_text, f"cicd_setup.md missing {term}")
@@ -356,12 +483,203 @@ class TestCicdDocsContract(unittest.TestCase):
             "PhurinKaewpuangsek",
             "zero-h0ur",
             "cicd_setup.md",
+            "tuamyang-dev-ingest-popnix",
+            "tuamyang-prod-ingest-popnix",
+            "popnix-daily",
+            ".aws-sam/stage/popnix/",
+            "2026-10-03",
+            "2026-09-29",
         ):
             self.assertIn(term, team_text, f"cicd_team_guide.md missing {term}")
 
         # Verify README.md links both documents
         self.assertIn("docs/cicd_setup.md", readme_text)
         self.assertIn("docs/cicd_team_guide.md", readme_text)
+
+
+class TestPopnixProdBackfillInvoker(unittest.TestCase):
+    """Seam 4: scripts.invoke_popnix_backfill.invoke_popnix_backfill public runner."""
+
+    def _make_fake_lambda(self, fail_dates=None):
+        import io
+        import json
+
+        fail_dates = set(fail_dates or ())
+        calls = []
+
+        class FakeLambdaClient:
+            def invoke(self, **kwargs):
+                calls.append(kwargs)
+                payload = json.loads(kwargs["Payload"].decode("utf-8"))
+                day = payload["date"]
+                if day in fail_dates:
+                    err_body = {"errorMessage": f"Simulated POPNIX failure on {day}"}
+                    return {
+                        "StatusCode": 200,
+                        "FunctionError": "Unhandled",
+                        "Payload": io.BytesIO(json.dumps(err_body).encode("utf-8")),
+                    }
+                ymd = day.replace("-", "")
+                out_body = {
+                    "days": 1,
+                    "success": 2,
+                    "skipped": 0,
+                    "failed": 0,
+                    "window": f"{day}..{day}",
+                    "batches": [
+                        {
+                            "dataset": "popnix_roads",
+                            "service_date_bkk": day,
+                            "status": "SUCCESS",
+                            "batch_id": f"pn-ro-{ymd}-aaaaaa",
+                            "record_count": 120,
+                        },
+                        {
+                            "dataset": "popnix_rain",
+                            "service_date_bkk": day,
+                            "status": "SUCCESS",
+                            "batch_id": f"pn-ra-{ymd}-bbbbbb",
+                            "record_count": 3000,
+                        },
+                    ],
+                }
+                return {
+                    "StatusCode": 200,
+                    "Payload": io.BytesIO(json.dumps(out_body).encode("utf-8")),
+                }
+
+        return FakeLambdaClient(), calls
+
+    def test_single_demo_day_invokes_lambda_and_verifies_step_functions(self):
+        import json
+        from datetime import datetime, timezone
+        from scripts.invoke_popnix_backfill import invoke_popnix_backfill
+
+        fake_lambda, calls = self._make_fake_lambda()
+        sm_arn = "arn:aws:states:ap-southeast-1:111122223333:stateMachine:tuamyang-prod-pipeline"
+        exec_ro = "arn:aws:states:ap-southeast-1:111122223333:execution:tuamyang-prod-pipeline:exec-ro"
+        exec_ra = "arn:aws:states:ap-southeast-1:111122223333:execution:tuamyang-prod-pipeline:exec-ra"
+
+        class FakeSfnClient:
+            def get_paginator(self, op_name):
+                assert op_name == "list_state_machines"
+
+                class Paginator:
+                    def paginate(self_inner):
+                        return [{"stateMachines": [{"name": "tuamyang-prod-pipeline", "stateMachineArn": sm_arn}]}]
+
+                return Paginator()
+
+            def list_executions(self, **kwargs):
+                assert kwargs["stateMachineArn"] == sm_arn
+                return {
+                    "executions": [
+                        {"executionArn": exec_ro, "status": "SUCCEEDED"},
+                        {"executionArn": exec_ra, "status": "SUCCEEDED"},
+                    ]
+                }
+
+            def describe_execution(self, executionArn):
+                if executionArn == exec_ro:
+                    return {
+                        "executionArn": exec_ro,
+                        "status": "SUCCEEDED",
+                        "input": json.dumps(
+                            {"detail": {"object": {"key": "incoming/popnix/dt=2026-10-03/popnix_roads_pn-ro-20261003-aaaaaa.json"}}}
+                        ),
+                    }
+                return {
+                    "executionArn": exec_ra,
+                    "status": "SUCCEEDED",
+                    "input": json.dumps(
+                        {"detail": {"object": {"key": "incoming/popnix/dt=2026-10-03/popnix_rain_pn-ra-20261003-bbbbbb.json"}}}
+                    ),
+                }
+
+        fixed_now = datetime(2026, 11, 28, 13, 30, 0, tzinfo=timezone.utc)  # 20:30 BKK on 2026-11-28
+        summary = invoke_popnix_backfill(
+            start_date="2026-10-03",
+            end_date="2026-10-03",
+            verify_sfn=True,
+            lambda_client=fake_lambda,
+            sfn_client=FakeSfnClient(),
+            now_fn=lambda: fixed_now,
+            sleep_fn=lambda _: None,
+        )
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["FunctionName"], "tuamyang-prod-ingest-popnix")
+        self.assertEqual(calls[0]["InvocationType"], "RequestResponse")
+        sent = json.loads(calls[0]["Payload"].decode("utf-8"))
+        self.assertEqual(sent, {"date": "2026-10-03", "dataset": "all"})
+
+        self.assertEqual(summary["invoked_days"], 1)
+        self.assertEqual(summary["succeeded_days"], 1)
+        self.assertEqual(summary["failed_days"], 0)
+        self.assertEqual(len(summary["sfn_executions"]), 2)
+        self.assertTrue(all(e["status"] == "SUCCEEDED" for e in summary["sfn_executions"]))
+
+    def test_range_defers_open_bangkok_today_and_rejects_pre_popnix_dates(self):
+        from datetime import datetime, timezone
+        from scripts.invoke_popnix_backfill import invoke_popnix_backfill
+
+        fake_lambda, calls = self._make_fake_lambda(fail_dates={"2026-11-26"})
+        # 2026-11-28 20:30 BKK -> 2026-11-28 is still open in Bangkok!
+        fixed_now = datetime(2026, 11, 28, 13, 30, 0, tzinfo=timezone.utc)
+
+        with self.assertRaises(ValueError):
+            invoke_popnix_backfill(
+                start_date="2026-09-28",
+                end_date="2026-09-30",
+                lambda_client=fake_lambda,
+                now_fn=lambda: fixed_now,
+            )
+        self.assertEqual(len(calls), 0)
+
+        summary = invoke_popnix_backfill(
+            start_date="2026-11-26",
+            end_date="2026-11-28",
+            lambda_client=fake_lambda,
+            now_fn=lambda: fixed_now,
+        )
+        # 2026-11-26 (failed) and 2026-11-27 (succeeded) invoked; 2026-11-28 deferred as open day
+        self.assertEqual(summary["requested_days"], 3)
+        self.assertEqual(summary["invoked_days"], 2)
+        self.assertEqual(summary["succeeded_days"], 1)
+        self.assertEqual(summary["failed_days"], 1)
+        self.assertEqual(summary["deferred_open_days"], ["2026-11-28"])
+
+    def test_verify_sfn_marks_missing_execution_as_not_found(self):
+        from datetime import datetime, timezone
+        from scripts.invoke_popnix_backfill import invoke_popnix_backfill
+
+        fake_lambda, _ = self._make_fake_lambda()
+        sm_arn = "arn:aws:states:ap-southeast-1:111122223333:stateMachine:tuamyang-prod-pipeline"
+
+        class EmptySfnClient:
+            def get_paginator(self, op_name):
+                class Paginator:
+                    def paginate(self_inner):
+                        return [{"stateMachines": [{"name": "tuamyang-prod-pipeline", "stateMachineArn": sm_arn}]}]
+
+                return Paginator()
+
+            def list_executions(self, **kwargs):
+                return {"executions": []}
+
+        fixed_now = datetime(2026, 11, 28, 13, 30, 0, tzinfo=timezone.utc)
+        summary = invoke_popnix_backfill(
+            start_date="2026-10-03",
+            end_date="2026-10-03",
+            verify_sfn=True,
+            sfn_wait_timeout_sec=0.0,
+            lambda_client=fake_lambda,
+            sfn_client=EmptySfnClient(),
+            now_fn=lambda: fixed_now,
+            sleep_fn=lambda _: None,
+        )
+        self.assertEqual(len(summary["sfn_executions"]), 2)
+        self.assertEqual([e["status"] for e in summary["sfn_executions"]], ["NOT_FOUND", "NOT_FOUND"])
 
 
 if __name__ == "__main__":
