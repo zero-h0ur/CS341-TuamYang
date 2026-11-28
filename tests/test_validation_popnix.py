@@ -206,9 +206,9 @@ class TestPopnixRainRules(unittest.TestCase):
     def test_duplicate_gauge_keeps_latest_copy(self):
         rep = check_rain(rain(RAIN_DUP))
         self.assertIn("no_duplicate_site", rules_with(rep, WARN))
-        self.assertEqual(rep["record_flags"]["528793@2026-11-28 15:00"], ["DUPLICATE_SITE"])
-        self.assertEqual(rep["record_flags"]["528750@2026-11-28 15:00"], ["DUPLICATE_SITE"])
-        self.assertNotIn("bma:RF.BKA.02@2026-11-28 15:00", rep["record_flags"])
+        self.assertEqual(rep["record_flags"]["528793@2026-11-28 16:00"], ["DUPLICATE_SITE"])
+        self.assertEqual(rep["record_flags"]["528750@2026-11-28 16:00"], ["DUPLICATE_SITE"])
+        self.assertNotIn("bma:RF.BKA.02@2026-11-28 16:00", rep["record_flags"])
 
     def test_bangbua_station_1_is_not_flagged(self):
         rep = check_rain(rain())
@@ -248,6 +248,14 @@ class TestPopnixRainRules(unittest.TestCase):
         rep = check_rain(env)
         self.assertIn("hours_covered", rules_with(rep, FAIL))
         self.assertIn("no_failed_hours", rules_with(rep, WARN))
+
+    def test_measurement_after_requested_hour_is_excluded(self):
+        env = rain()
+        station(env, "1")["measured_at"] = "2026-10-01 15:30:00"
+        rep = check_rain(env)
+        self.assertIn("no_future_readings", rules_with(rep, WARN))
+        self.assertNotIn("no_future_readings", rules_with(rep, FAIL))
+        self.assertEqual(rep["record_flags"]["1@2026-10-01 14:00"], ["FUTURE_READING"])
 
     def test_flags_are_per_hour_not_per_station(self):
         env = rain()

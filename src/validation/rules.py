@@ -714,7 +714,7 @@ def validate_popnix_rain(env: Dict[str, Any]) -> Report:
             failed, count=len(failed))
     rep.add("no_failed_hours", not failed, WARN, "Every requested hour was fetched", failed)
 
-    negative, too_high, accum, online_null, stale = [], [], [], [], []
+    negative, too_high, accum, online_null, stale, future = [], [], [], [], [], []
     for r in data:
         code, at = r["code"], _parse_bkk_local(r["at_bkk"])
         key = f"{code}@{r['at_bkk']}"  # a gauge can be fine at one hour and not at the next
@@ -734,7 +734,10 @@ def validate_popnix_rain(env: Dict[str, Any]) -> Report:
             online_null.append({"station": code, "at_bkk": r["at_bkk"]})
             rep.flag(key, "ONLINE_NO_VALUE")
         measured = _parse_bkk_local(str(r["measured_at"])[:16]) if r["measured_at"] else None
-        if at and (measured is None or (at - measured).total_seconds() / 3600 > POPNIX_RAIN_STALE_H):
+        if at and measured and (measured - at).total_seconds() / 60 > FUTURE_TOLERANCE_MINUTES:
+            future.append({"station": code, "at_bkk": r["at_bkk"], "measured_at": r["measured_at"]})
+            rep.flag(key, "FUTURE_READING")
+        elif at and (measured is None or (at - measured).total_seconds() / 3600 > POPNIX_RAIN_STALE_H):
             stale.append({"station": code, "at_bkk": r["at_bkk"], "measured_at": r["measured_at"]})
             rep.flag(key, "STALE_RAIN")
 
@@ -747,6 +750,10 @@ def validate_popnix_rain(env: Dict[str, Any]) -> Report:
             "Stations reported online have an r1h value (null is kept as missing, not 0)", online_null)
     rep.add("freshness", not stale, WARN,
             f"measured_at is within {POPNIX_RAIN_STALE_H} h before the requested hour", stale)
+    # WARN, not FAIL: one station with a bad clock should not quarantine 24 h x 300 stations.
+    rep.add("no_future_readings", not future, WARN,
+            f"measured_at is not more than {FUTURE_TOLERANCE_MINUTES} min after the requested hour "
+            "(excluded from use)", future)
 
     # The same gauge can be published by two agencies (e.g. 528793 and bma:RF.BKA.02).
     # Keep the copy with the latest measured_at and flag the other one so it is not counted twice.

@@ -122,6 +122,7 @@ POPNIX เก็บย้อนหลังได้ตั้งแต่ `2026-
 | `unique_station_hour`, `rain_non_negative`, `hour_inside_day` | ไม่ซ้ำ, ค่า >= 0 หรือ null, ชั่วโมงอยู่ในวันนั้น | FAIL | – |
 | `DUPLICATE_SITE` | ชื่อและพิกัดเดียวกันแต่ 2 รหัส (สนน กทม. กับ กทม. เช่น `528793` กับ `bma:RF.BKA.02` พบ 125 คู่ในข้อมูลปลาย พ.ย.) เก็บตัวที่ `measured_at` ใหม่กว่า | WARN | ตัวที่ซ้ำ `usable = false` |
 | `STALE_RAIN` | `measured_at` เก่ากว่าชั่วโมงที่ขอเกิน 3 ชม. | WARN | `usable = false` |
+| `FUTURE_READING` | `measured_at` ช้ากว่าชั่วโมงที่ขอเกิน 15 นาที (นาฬิกาสถานีผิด) WARN ไม่ใช่ FAIL เพื่อไม่ให้สถานีเดียวทำให้ทั้งวันโดน quarantine | WARN | `usable = false` |
 | `ONLINE_NO_VALUE` | `online = true` แต่ `r1h` เป็น null | WARN | null คงเป็น null |
 | `INCONSISTENT_ACCUMULATION` | `r1h > r3h` หรือ `r3h > r24h` เกิน 0.5 มม. | WARN | flag |
 
@@ -137,7 +138,7 @@ python -X utf8 scripts/run_pipeline_local.py --popnix-from tests/fixtures/popnix
 |---|---|---|---|
 | roads 2026-10-03 (11 sensor) | WARN | 1,296 (9 sensor x 144) | FL.WTL.08 ค้าง, FL.SLG.01 ค่าเพี้ยน, FL.LKB.10 20 ซม. ทั้งวัน, TN.BKA.01 และ FL.BKP.02 ไม่มี frames |
 | rain 2026-10-01 14:00 (10 สถานี) | WARN | 10 | 575572 ค่าเก่า 6 ชม., 2072 และ 3711 ออนไลน์แต่ไม่มีค่า |
-| rain 2026-11-28 15:00 (7 สถานี) | WARN | 7 | สถานีซ้ำ 2 คู่, 1129393 ออฟไลน์ ค่าล่าสุด 13 พ.ย. |
+| rain 2026-11-28 16:00 (7 สถานี) | WARN | 7 | สถานีซ้ำ 2 คู่, 1129393 ออฟไลน์ ค่าล่าสุด 13 พ.ย. |
 
 รันซ้ำทุก batch ได้ `Skipped` (มี `_SUCCESS.json` แล้ว)
 
