@@ -677,6 +677,7 @@ def _rain_site_key(r: Dict[str, Any]) -> Any:
 
 
 def validate_popnix_rain(env: Dict[str, Any]) -> Report:
+    """record_flags are keyed by "<code>@<YYYY-MM-DD HH:00>" because one batch holds 24 hours."""
     rep = Report(env)
     day = _popnix_envelope(rep, env, "popnix_rain")
     if day is None or not env["data"]:
@@ -716,6 +717,7 @@ def validate_popnix_rain(env: Dict[str, Any]) -> Report:
     negative, too_high, accum, online_null, stale = [], [], [], [], []
     for r in data:
         code, at = r["code"], _parse_bkk_local(r["at_bkk"])
+        key = f"{code}@{r['at_bkk']}"  # a gauge can be fine at one hour and not at the next
         vals = {k: r[k] for k in ("r1h", "r3h", "r24h")}
         for k, v in vals.items():
             if v is not None and (not _is_num(v) or v < 0):
@@ -727,14 +729,14 @@ def validate_popnix_rain(env: Dict[str, Any]) -> Report:
         chain = [vals[k] for k in ("r1h", "r3h", "r24h") if _is_num(vals[k])]
         if any(b + POPNIX_RAIN_ACCUM_TOLERANCE_MM < a for a, b in zip(chain, chain[1:])):
             accum.append({"station": code, "at_bkk": r["at_bkk"], **vals})
-            rep.flag(code, "INCONSISTENT_ACCUMULATION")
+            rep.flag(key, "INCONSISTENT_ACCUMULATION")
         if r["online"] is True and vals["r1h"] is None:
             online_null.append({"station": code, "at_bkk": r["at_bkk"]})
-            rep.flag(code, "ONLINE_NO_VALUE")
+            rep.flag(key, "ONLINE_NO_VALUE")
         measured = _parse_bkk_local(str(r["measured_at"])[:16]) if r["measured_at"] else None
         if at and (measured is None or (at - measured).total_seconds() / 3600 > POPNIX_RAIN_STALE_H):
             stale.append({"station": code, "at_bkk": r["at_bkk"], "measured_at": r["measured_at"]})
-            rep.flag(code, "STALE_RAIN")
+            rep.flag(key, "STALE_RAIN")
 
     rep.add("rain_non_negative", not negative, FAIL, "r1h / r3h / r24h are numbers >= 0 (null allowed)", negative)
     rep.add("rain_plausible_max", not too_high, WARN,
@@ -761,13 +763,14 @@ def validate_popnix_rain(env: Dict[str, Any]) -> Report:
                       reverse=True)
         for extra in rows[1:]:
             duplicates.append({"station": extra["code"], "kept": rows[0]["code"], "at_bkk": extra["at_bkk"]})
-            rep.flag(extra["code"], "DUPLICATE_SITE")
+            rep.flag(f"{extra['code']}@{extra['at_bkk']}", "DUPLICATE_SITE")
     rep.add("no_duplicate_site", not duplicates, WARN,
             "Each gauge appears once per hour (same name and coordinates under two codes)", duplicates)
 
     bad_coord = sorted({r["code"] for r in data if not in_bangkok(r.get("lat"), r.get("lng"))}, key=str)
-    for code in bad_coord:
-        rep.flag(code, "BAD_COORDINATES")
+    for r in data:
+        if r["code"] in bad_coord:
+            rep.flag(f"{r['code']}@{r['at_bkk']}", "BAD_COORDINATES")
     rep.add("coordinates_in_bangkok", not bad_coord, WARN, "Station coordinates inside the Bangkok bbox", bad_coord)
     return rep
 
