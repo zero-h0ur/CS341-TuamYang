@@ -155,12 +155,19 @@ class AnusawariCuratedBuilder:
             out: Dict[str, Dict[str, Any]] = {}
             with open(sensor_csv, "r", encoding="utf-8") as f:
                 for row in csv.DictReader(f):
-                    code = row["code"]
+                    # Schema from #23 (scripts/build_reference_spatial.py): sensor_code, sensor_type
+                    code = row.get("sensor_code") or row["code"]
+                    if str(row.get("kind", "")).isdigit():
+                        kind = int(row["kind"])
+                    elif row.get("sensor_type"):
+                        kind = 2 if row["sensor_type"] == "tunnel" else 1
+                    else:
+                        kind = 2 if code.startswith("TN.") else 1
                     out[code] = {
                         "code": code,
                         "name": row.get("name", ""),
                         "road": row.get("road", ""),
-                        "kind": int(row["kind"]) if str(row.get("kind", "")).isdigit() else (2 if code.startswith("TN.") else 1),
+                        "kind": kind,
                         "lat": float(row["lat"]),
                         "lng": float(row["lng"]),
                         "khwaeng_code": row.get("khwaeng_code", ""),
