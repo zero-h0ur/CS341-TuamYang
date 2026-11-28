@@ -5,7 +5,9 @@
   "canal_name_th": "คลองบางบัว",
   "amphoe_th": "บางเขน",
   "tumbon_th": "อนุสาวรีย์",
-  "location_note": "สถานีตั้งอยู่ในแขวงอนุสาวรีย์ เขตบางเขน",
+  "location_note": "อยู่ติดแนวแขวงอนุสาวรีย์ (พิกัดอยู่ในแขวงเสนานิคม เขตจตุจักร ห่างแนวเขตประมาณ 14 เมตร)",
+  "is_inside_khwaeng": false,
+  "boundary_distance_m": 14,
   "latitude": 13.85402,
   "longitude": 100.58746,
   "min_bank_msl": 2.2,
@@ -18,6 +20,75 @@
     "quality_flag": "OK",
     "usable_for_rainfall": true
   },
+  "road_sensors": [
+    {
+      "sensor_code": "FL.BKA.02",
+      "sensor_type": "road",
+      "name": "ถ.พหลโยธิน (ซ.พหลโยธิน 55/1)",
+      "road": "ถนนพหลโยธิน",
+      "latitude": 13.87642,
+      "longitude": 100.5967,
+      "khwaeng": "อนุสาวรีย์",
+      "khet": "บางเขน"
+    },
+    {
+      "sensor_code": "FL.BKA.03",
+      "sensor_type": "road",
+      "name": "ถ.รามอินทรา (ซ. 5)",
+      "road": "ถนนรามอินทรา",
+      "latitude": 13.87025,
+      "longitude": 100.6042,
+      "khwaeng": "อนุสาวรีย์",
+      "khet": "บางเขน"
+    },
+    {
+      "sensor_code": "FL.BKA.04",
+      "sensor_type": "road",
+      "name": "ถ.พหลโยธิน (กรมทหาราบที่ 11)",
+      "road": "ถนนพหลโยธิน",
+      "latitude": 13.86964,
+      "longitude": 100.59336,
+      "khwaeng": "อนุสาวรีย์",
+      "khet": "บางเขน"
+    },
+    {
+      "sensor_code": "FL.BKA.05",
+      "sensor_type": "road",
+      "name": "ถ.พหลโยธิน(กรมทหาราบที่ 11 ประตู2)",
+      "road": "ถนนพหลโยธิน",
+      "latitude": 13.86235,
+      "longitude": 100.58902,
+      "khwaeng": "อนุสาวรีย์",
+      "khet": "บางเขน"
+    },
+    {
+      "sensor_code": "FL.BKA.06",
+      "sensor_type": "road",
+      "name": "ถ.เทพรักษ์ (บิ๊กซีสะพานใหม่)",
+      "road": "ถนนเทพรักษ์",
+      "latitude": 13.89022,
+      "longitude": 100.6065,
+      "khwaeng": "อนุสาวรีย์",
+      "khet": "บางเขน"
+    },
+    {
+      "sensor_code": "FL.BKA.08",
+      "sensor_type": "road",
+      "name": "ถ.แจ้งวัฒนะ (ม.ราชภัฏพระนคร)",
+      "road": "ถนนแจ้งวัฒนะ",
+      "latitude": 13.87858,
+      "longitude": 100.59125,
+      "khwaeng": "อนุสาวรีย์",
+      "khet": "บางเขน"
+    }
+  ],
+  "excluded_sensors": [
+    {
+      "sensor_code": "TN.BKA.01",
+      "sensor_type": "tunnel",
+      "reason_th": "เป็นจุดตรวจวัดในอุโมงค์ จึงไม่นับรวมกับจุดตรวจวัดบนผิวถนน 6 จุด"
+    }
+  ],
   "event_completeness": {
     "valid_10min_slots": 421,
     "expected_10min_slots": 432,

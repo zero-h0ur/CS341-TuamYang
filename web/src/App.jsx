@@ -1,23 +1,36 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Waves } from "lucide-react";
 import { loadStaticBundle } from "./services/dataLoader.js";
-import { HomePage, ReplayPage } from "./StoryPages.jsx";
-import EvidencePanel from "./components/EvidencePanel.jsx";
-
-const SimulationPage = lazy(() => import("./SimulationPage.jsx"));
+import { HomePage } from "./StoryPages.jsx";
+import ExplorePage from "./ExplorePage.jsx";
 
 const pages = [
   { id: "home", label: "ภาพรวม", href: "#/" },
-  { id: "replay", label: "เหตุการณ์ย้อนหลัง", href: "#/replay" },
-  { id: "analysis", label: "ผลวิเคราะห์", href: "#/analysis" },
-  { id: "simulate", label: "ทดลองบ้าน 3D", href: "#/simulate" },
+  { id: "explore", label: "สำรวจเหตุการณ์", href: "#/explore" },
 ];
 
 function readRoute() {
-  const [path, hour] = window.location.hash.slice(1).split("?");
-  const page = pages.find((item) => item.href === "#" + path);
-  const index = new URLSearchParams(hour).get("hour");
-  return { page: page || pages[0], hour: index !== null && /^\d+$/.test(index) ? Number(index) : null };
+  const rawHash = window.location.hash.slice(1) || "/";
+  const [rawPath, queryStr = ""] = rawHash.split("?");
+  const params = new URLSearchParams(queryStr);
+  const hourParam = params.get("hour");
+  const hour = hourParam !== null && /^\d+$/.test(hourParam) ? Number(hourParam) : null;
+  const windowParam = params.get("window") || "sep24_26";
+  const modeParam = params.get("mode") || "real";
+
+  // Legacy hash redirects into unified #/explore
+  if (rawPath === "/replay") {
+    return { page: pages[1], windowId: windowParam, hour, mode: modeParam, focusSection: null };
+  }
+  if (rawPath === "/simulate") {
+    return { page: pages[1], windowId: windowParam, hour, mode: "whatif", focusSection: null };
+  }
+  if (rawPath === "/analysis") {
+    return { page: pages[1], windowId: windowParam, hour, mode: modeParam, focusSection: "comparison" };
+  }
+
+  const page = pages.find((item) => item.href === "#" + rawPath) || pages[0];
+  return { page, windowId: windowParam, hour, mode: modeParam, focusSection: null };
 }
 
 export default function App() {
@@ -86,19 +99,23 @@ export default function App() {
           </section>
         ) : !bundle ? (
           <p className="page-state" role="status">กำลังโหลดข้อมูลเหตุการณ์…</p>
+        ) : page === "home" ? (
+          <HomePage bundle={bundle} />
         ) : (
-          <Suspense fallback={<p className="page-state" role="status">กำลังโหลดบ้านตัวอย่าง…</p>}>
-            {page === "home" && <HomePage bundle={bundle} />}
-            {page === "replay" && <ReplayPage key={route.hour} bundle={bundle} initialHour={route.hour} />}
-            {page === "analysis" && <EvidencePanel bundle={bundle} sourceHour={route.hour} />}
-            {page === "simulate" && <SimulationPage key={route.hour} bundle={bundle} sourceHour={route.hour} />}
-          </Suspense>
+          <ExplorePage
+            key={`${route.windowId}-${route.hour}-${route.mode}`}
+            bundle={bundle}
+            initialWindow={route.windowId}
+            initialHour={route.hour}
+            initialMode={route.mode}
+            focusSection={route.focusSection}
+          />
         )}
       </main>
       <footer className="site-footer">
         <div className="site-width footer-inner">
-          <span>โครงการ CS341 · ข้อมูลจาก ThaiWater และ Traffy Fondue</span>
-          <span>ข้อมูลย้อนหลังเพื่อการศึกษา · โปรดอ้างอิงประกาศทางการสำหรับสถานการณ์ปัจจุบัน</span>
+          <span>โครงการ CS341 · ข้อมูลจาก ThaiWater, POPNIX และ Traffy Fondue</span>
+          <span>ข้อมูลย้อนหลังเพื่อการศึกษา ไม่ใช่คำเตือนภัย</span>
         </div>
       </footer>
     </div>

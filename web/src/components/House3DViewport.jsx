@@ -2,10 +2,23 @@ import React, { useEffect, useRef, useState } from "react";
 import { FloodSceneManager } from "../scene/FloodSceneManager.js";
 import { DATA_STATUS_META } from "../domain/dataStatus.js";
 
-const cameraAngles = [["overview", "มุมรวม"], ["interior", "ชั้น 1"], ["canal", "ริมตลิ่ง"]];
+const cameraAngles = [
+  ["overview", "มุมรวม"],
+  ["interior", "ชั้น 1"],
+  ["canal", "ริมคลอง"],
+  ["road", "ถนน (POPNIX)"],
+];
 
 export default function House3DViewport({
-  freeboardCm, floorAboveBankCm, rainVisualMmHr, houseEval, dataStatus, activeFixture,
+  freeboardCm,
+  floorAboveBankCm,
+  rainVisualMmHr,
+  houseEval,
+  dataStatus,
+  activeFixture,
+  showRoadWater = false,
+  roadDepthCm = 0,
+  roadDepthCensored = false,
 }) {
   const containerRef = useRef(null);
   const managerRef = useRef(null);
@@ -28,10 +41,26 @@ export default function House3DViewport({
 
   useEffect(() => {
     managerRef.current?.setState({
-      freeboardCm, floorAboveBankCm, rainVisualMmHr, cutaway,
-      assets: houseEval.assets, active: houseEval.active,
+      freeboardCm,
+      floorAboveBankCm,
+      rainVisualMmHr,
+      cutaway,
+      assets: houseEval.assets,
+      active: houseEval.active,
+      showRoadWater,
+      roadDepthCm,
+      roadDepthCensored,
     });
-  }, [freeboardCm, floorAboveBankCm, rainVisualMmHr, cutaway, houseEval]);
+  }, [
+    freeboardCm,
+    floorAboveBankCm,
+    rainVisualMmHr,
+    cutaway,
+    houseEval,
+    showRoadWater,
+    roadDepthCm,
+    roadDepthCensored,
+  ]);
 
   const status = DATA_STATUS_META[dataStatus];
   return (
