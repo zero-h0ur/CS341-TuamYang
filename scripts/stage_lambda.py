@@ -1,4 +1,4 @@
-"""Stage clean Lambda source directories under .aws-sam/stage/{thaiwater,traffy}.
+"""Stage clean Lambda source directories under .aws-sam/stage/{thaiwater,traffy,popnix}.
 
 Prevents AWS SAM from packaging data/, .git/, evidence/, or .env into Lambda bundles.
 """
@@ -16,6 +16,17 @@ if str(PROJECT_ROOT) not in sys.path:
 from scripts.package_traffy import FILES as TRAFFY_FILES  # noqa: E402
 
 THAIWATER_DIRS = ("src", "config", "reference")
+POPNIX_FILES = (
+    "src/__init__.py",
+    "src/ingest_popnix.py",
+    "src/popnix_client.py",
+    "src/storage.py",
+    "src/utils/__init__.py",
+    "src/utils/logger.py",
+    "config/__init__.py",
+    "config/config.py",
+    "config/popnix.py",
+)
 IGNORE_PATTERNS = (
     "__pycache__",
     "*.pyc",
@@ -56,6 +67,20 @@ def stage_traffy(root: Path, dest: Path) -> list[str]:
     return sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file())
 
 
+def stage_popnix(root: Path, dest: Path) -> list[str]:
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    for rel_path in POPNIX_FILES:
+        src_file = root / rel_path
+        if not src_file.is_file():
+            raise FileNotFoundError(f"Required POPNIX file missing: {src_file}")
+        target_file = dest / rel_path
+        target_file.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src_file, target_file)
+    return sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file())
+
+
 def _assert_clean_stage(stage_dir: Path) -> None:
     for item in stage_dir.rglob("*"):
         if item.name in FORBIDDEN_NAMES:
@@ -71,6 +96,7 @@ def stage_all(root: Path = PROJECT_ROOT, stage_dir: Path | None = None) -> dict:
 
     thaiwater_files = stage_thaiwater(root, stage_dir / "thaiwater")
     traffy_files = stage_traffy(root, stage_dir / "traffy")
+    popnix_files = stage_popnix(root, stage_dir / "popnix")
     _assert_clean_stage(stage_dir)
 
     return {
@@ -83,6 +109,11 @@ def stage_all(root: Path = PROJECT_ROOT, stage_dir: Path | None = None) -> dict:
             "path": str(stage_dir / "traffy"),
             "file_count": len(traffy_files),
             "files": traffy_files,
+        },
+        "popnix": {
+            "path": str(stage_dir / "popnix"),
+            "file_count": len(popnix_files),
+            "files": popnix_files,
         },
     }
 

@@ -45,7 +45,7 @@ jobs:
       - name: Stage Lambda bundles and verify clean staging
         run: |
           python -X utf8 scripts/stage_lambda.py
-          if [ -d ".aws-sam/stage/thaiwater/data" ] || [ -d ".aws-sam/stage/traffy/data" ]; then
+          if [ -d ".aws-sam/stage/thaiwater/data" ] || [ -d ".aws-sam/stage/traffy/data" ] || [ -d ".aws-sam/stage/popnix/data" ]; then
             echo "ERROR: data/ directory leaked into .aws-sam/stage/"
             exit 1
           fi

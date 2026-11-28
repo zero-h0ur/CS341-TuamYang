@@ -46,7 +46,7 @@ sam deploy --config-env dev
 สิ่งที่เกิดขึ้นโดยอัตโนมัติเมื่อรัน `sam deploy --config-env dev`:
 - ใช้ค่าจาก `samconfig.toml` (`[dev.deploy.parameters]`): `Stage="dev"`, `ExistingRoleName="LabRole"`, `CreateDataBucket="true"`, `EnableStateMachine="true"`
 - สร้าง S3 Bucket ชื่อ `tuamyang-dev-data-<AccountId ของคุณ>` พร้อมเปิด **EventBridge Notification** ให้ทันที
-- สร้าง Lambda 3 ตัว (`tuamyang-dev-ingest-thaiwater`, `tuamyang-dev-ingest-traffy`, `tuamyang-dev-pipeline-step`), Step Functions (`tuamyang-dev-pipeline`) และ EventBridge Rules ครบทุกตัวโดยใช้ `LabRole`
+- สร้าง Lambda 4 ตัว (`tuamyang-dev-ingest-thaiwater`, `tuamyang-dev-ingest-traffy`, `tuamyang-dev-ingest-popnix`, `tuamyang-dev-pipeline-step`), Step Functions (`tuamyang-dev-pipeline`) และ EventBridge Rules ครบทุกตัว (รวมถึง `tuamyang-dev-popnix-daily` เวลา 00:30 น. เวลาไทย / `17:30 UTC`) โดยใช้ `LabRole`
 
 ### กรณีต้องการใช้ S3 Bucket เดิมที่มีข้อมูลอยู่แล้วใน `dev`
 หากใน Learner Lab ของคุณมี Bucket เดิมอยู่แล้ว (เช่น `cs341-tuamyang-data`) และไม่ต้องการให้สร้าง Bucket ใหม่:
@@ -134,7 +134,30 @@ Workflow `cd-prod.yml` จะทำงานอัตโนมัติเมื
 - หากโค้ดใน `main` มีบั๊กหลัง Deploy สำเร็จ ให้เปิด PR ทำ `git revert` เพื่อผ่าน `ci` และให้ `cd-prod.yml` Deploy เวอร์ชันก่อนหน้าขึ้นไปแทน
 
 ### Q2: ทำไมต้องรัน `python -X utf8 scripts/stage_lambda.py` ก่อน `sam build`?
-- เพื่อคัดลอกเฉพาะโค้ดที่แต่ละ Lambda ต้องใช้ไปยัง `.aws-sam/stage/thaiwater/` และ `.aws-sam/stage/traffy/` โดยไม่เผลอรวมโฟลเดอร์ `data/`, `evidence/`, `.git/` หรือไฟล์ `.env` เข้าไปในแพ็กเกจ Lambda
+- เพื่อคัดลอกเฉพาะโค้ดที่แต่ละ Lambda ต้องใช้ไปยัง `.aws-sam/stage/thaiwater/`, `.aws-sam/stage/traffy/` และ `.aws-sam/stage/popnix/` โดยไม่เผลอรวมโฟลเดอร์ `data/`, `evidence/`, `.git/` หรือไฟล์ `.env` เข้าไปในแพ็กเกจ Lambda
 
 ### Q3: ถ้าต้องการเปิดตารางเวลาดึงข้อมูล Traffy รายชั่วโมง (`tuamyang-${Stage}-traffy-hourly`) ทำอย่างไร?
 - ค่าเริ่มต้นคือ `EnableTraffyHourly=false` (สร้าง Rule ไว้ในสถานะ `DISABLED` เพื่อประหยัดโควตา) หากต้องการเปิดใช้งาน สามารถส่ง `EnableTraffyHourly=true` ใน `parameter_overrides` ได้ทันที
+
+### Q4: หลัง Merge และ `cd-prod.yml` Deploy `tuamyang-prod-ingest-popnix` สำเร็จ จะรัน Backfill POPNIX บน `prod` (`2026-09-29` ถึง `2026-11-28`) อย่างไร?
+- ตารางเวลา `tuamyang-prod-popnix-daily` (`cron(30 17 * * ? *)` = 00:30 น. เวลาไทย) จะดึงข้อมูลของวันที่เพิ่งปิดวันโดยอัตโนมัติ และไฟล์ใน `incoming/popnix/` จะทริกเกอร์ `tuamyang-prod-pipeline` ทันทีโดยไม่ต้องแก้ State Machine
+- สำหรับข้อมูลย้อนหลังตั้งแต่วันแรกที่ POPNIX มีข้อมูล (`2026-09-29`) ถึง `2026-11-28` ให้รันจากเครื่องที่มีสิทธิ์ Invoke Lambda บน `prod` (ห้ามใส่ใน `cd-prod.yml` ตามกฎเหล็กข้อ 3 และต้องตั้ง Read Timeout >= 360 วินาที เพราะ 1 วันยิง 26 คำขอเว้น 1 วินาที ใช้เวลาประมาณ 45–65 วินาที):
+  1. **เริ่มจากวันหลักสำหรับทำ Report/Demo (`2026-10-03`) พร้อมตรวจ Step Functions Execution:**
+     ```bash
+     python -X utf8 scripts/invoke_popnix_backfill.py --date 2026-10-03 --verify-sfn
+     ```
+     *(หรือหากเรียกผ่าน AWS CLI โดยตรง ต้องใส่ `--cli-read-timeout 360` เสมอ:)*
+     ```bash
+     aws lambda invoke \
+       --function-name tuamyang-prod-ingest-popnix \
+       --region ap-southeast-1 \
+       --cli-read-timeout 360 \
+       --cli-binary-format raw-in-base64-out \
+       --payload '{"date":"2026-10-03"}' \
+       popnix_2026-10-03.json
+     ```
+  2. **รันย้อนหลังรายวันครบช่วง `2026-09-29` ถึง `2026-11-28` (Idempotent ข้ามวันที่มีไฟล์ครบแล้วให้อัตโนมัติ):**
+     ```bash
+     python -X utf8 scripts/invoke_popnix_backfill.py --start 2026-09-29 --end 2026-11-28
+     ```
+     *(หมายเหตุ: หากสั่งรันก่อนเวลา `00:00` น. เวลาไทยของวันที่ `2026-11-29` สคริปต์จะข้ามวันที่ยังไม่ปิดวัน (`2026-11-28`) อย่างปลอดภัยโดยไม่ล้มกลางคัน และ `tuamyang-prod-popnix-daily` เวลา `00:30` น. จะดึง `2026-11-28` ต่อให้เอง หรือรันคำสั่งเดิมซ้ำหลังเที่ยงคืนได้ทันที)*

@@ -76,7 +76,7 @@ jobs:
             exit 1
           fi
 
-          for fn in tuamyang-prod-ingest-thaiwater tuamyang-prod-ingest-traffy tuamyang-prod-pipeline-step; do
+          for fn in tuamyang-prod-ingest-thaiwater tuamyang-prod-ingest-traffy tuamyang-prod-ingest-popnix tuamyang-prod-pipeline-step; do
             echo "DryRun invoking ${fn}..."
             aws lambda invoke \
               --function-name "${fn}" \
@@ -89,6 +89,7 @@ jobs:
             tuamyang-prod-thaiwater-waterlevel-15min \
             tuamyang-prod-thaiwater-rain-1hr \
             tuamyang-prod-traffy-daily \
+            tuamyang-prod-popnix-daily \
             tuamyang-prod-pipeline-incoming; do
             RULE_STATE=$(aws events describe-rule \
               --name "${rule}" \

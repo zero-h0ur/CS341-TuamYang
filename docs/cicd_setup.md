@@ -17,7 +17,7 @@
 2. **`TuamYangCfnExecutionRole`** (CloudFormation Execution Role ส่งผ่าน `--role-arn`):
    - CloudFormation Assume Role นี้เพื่อสร้าง/แก้ไข/ลบ Resource จริงของโปรเจกต์ภายใต้ Prefix `tuamyang-*` ได้แก่:
      - S3 Data Lake Bucket (`tuamyang-prod-data-${AWS::AccountId}`)
-     - Lambda Functions (`tuamyang-prod-ingest-thaiwater`, `tuamyang-prod-ingest-traffy`, `tuamyang-prod-pipeline-step`)
+     - Lambda Functions (`tuamyang-prod-ingest-thaiwater`, `tuamyang-prod-ingest-traffy`, `tuamyang-prod-ingest-popnix`, `tuamyang-prod-pipeline-step`)
      - Step Functions State Machine (`tuamyang-prod-pipeline`) พร้อมสิทธิ์ `states:*`
      - EventBridge Rules (`tuamyang-prod-*`) พร้อมสิทธิ์ `events:PutRule`, `events:PutTargets`, `events:DeleteRule`, `events:RemoveTargets`, `events:DescribeRule`
      - CloudWatch LogGroups (`/aws/lambda/tuamyang-*`)
