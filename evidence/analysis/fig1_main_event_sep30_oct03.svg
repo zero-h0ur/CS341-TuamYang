@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" width="100%" height="100%" font-family="sans-serif">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="480" y="28" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">เหตุการณ์ 30 ก.ย. – 3 ต.ค. 2569: ฝน ระดับคลอง น้ำบนถนน และรายงาน Traffy ในแขวงอนุสาวรีย์</text>
+<text x="480" y="48" text-anchor="middle" font-size="11" fill="#475569">ข้อมูล: สำนักการระบายน้ำ กทม. ผ่าน POPNIX Flood (flood.pop.in.th), สสน. (ThaiWater BKK021) และ Traffy Fondue</text>
+<rect x="85.0" y="65" width="205.89" height="495" fill="#fef2f2" opacity="0.45"/>
+<line x1="85.0" y1="65" x2="85.0" y2="560" stroke="#cbd5e1" stroke-dasharray="4,4"/>
+<text x="187.94" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">30 ก.ย. · ถนนเจอน้ำ 24 ชม.</text>
+<rect x="290.89" y="65" width="205.9" height="495" fill="#fef2f2" opacity="0.45"/>
+<line x1="290.89" y1="65" x2="290.89" y2="560" stroke="#cbd5e1" stroke-dasharray="4,4"/>
+<text x="393.84" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">1 ต.ค. · ถนนเจอน้ำ 24 ชม.</text>
+<rect x="496.79" y="65" width="205.89" height="495" fill="#fef2f2" opacity="0.45"/>
+<line x1="496.79" y1="65" x2="496.79" y2="560" stroke="#cbd5e1" stroke-dasharray="4,4"/>
+<text x="599.74" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">2 ต.ค. · ถนนเจอน้ำ 19 ชม.</text>
+<rect x="702.68" y="65" width="197.32" height="495" fill="#eff6ff" opacity="0.45"/>
+<line x1="702.68" y1="65" x2="702.68" y2="560" stroke="#cbd5e1" stroke-dasharray="4,4"/>
+<text x="801.34" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">3 ต.ค. · ถนนเจอน้ำ 12 ชม.</text>
+<rect x="85" y="95" width="815" height="100" fill="none" stroke="#cbd5e1"/>
+<text x="75" y="110" text-anchor="end" font-size="11" font-weight="bold" fill="#0284c7">ฝน r1h (มม.)</text>
+<line x1="85" y1="195.0" x2="900" y2="195.0" stroke="#e2e8f0"/>
+<text x="79" y="199.0" text-anchor="end" font-size="10" fill="#64748b">0</text>
+<line x1="85" y1="166.43" x2="900" y2="166.43" stroke="#e2e8f0"/>
+<text x="79" y="170.43" text-anchor="end" font-size="10" fill="#64748b">2</text>
+<line x1="85" y1="137.86" x2="900" y2="137.86" stroke="#e2e8f0"/>
+<text x="79" y="141.86" text-anchor="end" font-size="10" fill="#64748b">4</text>
+<line x1="85" y1="109.29" x2="900" y2="109.29" stroke="#e2e8f0"/>
+<text x="79" y="113.29" text-anchor="end" font-size="10" fill="#64748b">6</text>
+<rect x="98.97" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="107.55" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="124.7" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="133.28" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="141.87" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="159.03" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="167.6" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="176.19" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="184.76" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="193.34" y="189.29" width="6.37" height="5.71" fill="#0284c7"/>
+<rect x="201.93" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="210.5" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="219.07" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="227.66" y="186.43" width="6.37" height="8.57" fill="#0284c7"/>
+<rect x="236.23" y="186.43" width="6.37" height="8.57" fill="#0284c7"/>
+<rect x="244.81" y="189.29" width="6.37" height="5.71" fill="#0284c7"/>
+<rect x="253.39" y="189.29" width="6.37" height="5.71" fill="#0284c7"/>
+<rect x="433.56" y="112.14" width="6.37" height="82.86" fill="#0284c7"/>
+<rect x="442.13" y="126.43" width="6.37" height="68.57" fill="#0284c7"/>
+<rect x="450.7" y="149.29" width="6.37" height="45.71" fill="#0284c7"/>
+<rect x="459.29" y="163.57" width="6.37" height="31.43" fill="#0284c7"/>
+<rect x="467.87" y="166.43" width="6.37" height="28.57" fill="#0284c7"/>
+<rect x="476.44" y="169.29" width="6.37" height="25.71" fill="#0284c7"/>
+<rect x="485.02" y="177.86" width="6.37" height="17.14" fill="#0284c7"/>
+<rect x="493.61" y="175.0" width="6.37" height="20.0" fill="#0284c7"/>
+<rect x="502.19" y="180.71" width="6.37" height="14.29" fill="#0284c7"/>
+<rect x="510.77" y="180.71" width="6.37" height="14.29" fill="#0284c7"/>
+<rect x="519.35" y="183.57" width="6.37" height="11.43" fill="#0284c7"/>
+<rect x="527.93" y="186.43" width="6.37" height="8.57" fill="#0284c7"/>
+<rect x="536.5" y="186.43" width="6.37" height="8.57" fill="#0284c7"/>
+<rect x="545.08" y="189.29" width="6.37" height="5.71" fill="#0284c7"/>
+<rect x="553.66" y="189.29" width="6.37" height="5.71" fill="#0284c7"/>
+<rect x="562.24" y="189.29" width="6.37" height="5.71" fill="#0284c7"/>
+<rect x="570.82" y="189.29" width="6.37" height="5.71" fill="#0284c7"/>
+<rect x="579.4" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="802.45" y="172.14" width="6.37" height="22.86" fill="#0284c7"/>
+<rect x="811.03" y="137.86" width="6.37" height="57.14" fill="#0284c7"/>
+<rect x="819.61" y="157.86" width="6.37" height="37.14" fill="#0284c7"/>
+<rect x="828.19" y="166.43" width="6.37" height="28.57" fill="#0284c7"/>
+<rect x="836.77" y="172.14" width="6.37" height="22.86" fill="#0284c7"/>
+<rect x="845.35" y="177.86" width="6.37" height="17.14" fill="#0284c7"/>
+<rect x="853.93" y="186.43" width="6.37" height="8.57" fill="#0284c7"/>
+<rect x="862.5" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="871.08" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="888.24" y="192.14" width="6.37" height="2.86" fill="#0284c7"/>
+<rect x="85" y="220" width="815" height="115" fill="none" stroke="#cbd5e1"/>
+<text x="75" y="235" text-anchor="end" font-size="11" font-weight="bold" fill="#dc2626">Freeboard (ม.)</text>
+<line x1="85" y1="284.69" x2="900" y2="284.69" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="5,3"/>
+<text x="904" y="288.69" font-size="10" font-weight="bold" fill="#dc2626">ตลิ่ง 0.0 ม.</text>
+<text x="79" y="317.44" text-anchor="end" font-size="10" fill="#64748b">-0.2</text>
+<text x="79" y="288.69" text-anchor="end" font-size="10" fill="#64748b">+0.0</text>
+<text x="79" y="259.94" text-anchor="end" font-size="10" fill="#64748b">+0.2</text>
+<text x="79" y="231.19" text-anchor="end" font-size="10" fill="#64748b">+0.4</text>
+<polyline fill="none" stroke="#dc2626" stroke-width="2.2" points="85.0,316.31 93.58,314.01 102.16,312.72 110.74,310.85 119.32,309.56 127.89,308.12 136.47,307.83 145.05,307.54 153.63,306.68 162.21,305.68 170.79,304.24 179.37,304.52 187.95,303.95 196.53,304.52 205.11,306.54 213.68,307.11 222.26,307.54 230.84,306.11 239.42,304.81 248.0,303.95 256.58,302.66 265.16,300.21 273.74,299.64 282.32,296.76 290.89,292.74 299.47,290.58 308.05,288.57 316.63,286.84 325.21,284.98 333.79,282.96 342.37,285.12 350.95,283.11 359.53,280.38 368.11,278.79 376.68,279.66 385.26,280.09 393.84,277.64 402.42,276.49 411.0,275.34 419.58,274.62 428.16,287.99 436.74,294.32 445.32,306.25 453.89,309.84 462.47,309.12 471.05,308.55 479.63,304.09 488.21,300.64 496.79,297.05 505.37,293.17 513.95,289.0 522.53,285.41 531.11,282.39 539.68,279.37 548.26,276.21 556.84,276.64 565.42,276.21 574.0,273.33 582.58,268.01 591.16,270.02 599.74,272.18 608.32,272.9 616.89,271.75 625.47,273.19 634.05,271.32 642.63,267.73 651.21,265.86 659.79,262.41 668.37,262.98 676.95,259.1 685.53,255.94 694.11,252.92 702.68,250.33 711.26,248.18 719.84,245.88 728.42,244.15 737.0,240.99 745.58,242.57 754.16,245.73 762.74,244.15 771.32,242.14 779.89,240.84 788.47,238.83 797.05,240.27 805.63,256.51 814.21,266.57 822.79,270.6 831.37,272.9 839.95,271.46 848.53,270.6 857.11,269.88 865.68,269.59 874.26,264.13 882.84,262.98 891.42,258.52 900.0,252.92"/>
+<rect x="85" y="360" width="815" height="105" fill="none" stroke="#cbd5e1"/>
+<text x="75" y="375" text-anchor="end" font-size="11" font-weight="bold" fill="#7c3aed">น้ำบนถนน (ซม.)</text>
+<line x1="85" y1="369.55" x2="900" y2="369.55" stroke="#7c3aed" stroke-dasharray="3,3"/>
+<text x="904" y="373.55" font-size="10" font-weight="bold" fill="#7c3aed">เพดาน ≥ 20 ซม.</text>
+<text x="79" y="469.0" text-anchor="end" font-size="10" fill="#64748b">0</text>
+<text x="79" y="421.27" text-anchor="end" font-size="10" fill="#64748b">10</text>
+<text x="79" y="373.55" text-anchor="end" font-size="10" fill="#64748b">≥20</text>
+<polyline fill="none" stroke="#7c3aed" stroke-width="2.2" points="85.0,369.55 93.58,369.55 102.16,369.55 110.74,369.55 119.32,369.55 127.89,369.55 136.47,369.55 145.05,369.55 153.63,369.55 162.21,369.55 170.79,369.55 179.37,369.55 187.95,369.55 196.53,369.55 205.11,369.55 213.68,369.55 222.26,369.55 230.84,369.55 239.42,369.55 248.0,369.55 256.58,369.55 265.16,369.55 273.74,369.55 282.32,369.55 290.89,369.55 299.47,369.55 308.05,369.55 316.63,369.55 325.21,369.55 333.79,369.55 342.37,369.55 350.95,369.55 359.53,369.55 368.11,369.55 376.68,369.55 385.26,369.55 393.84,369.55 402.42,369.55 411.0,369.55 419.58,369.55 428.16,369.55 436.74,369.55 445.32,369.55 453.89,369.55 462.47,369.55 471.05,369.55 479.63,369.55 488.21,369.55 496.79,369.55 505.37,369.55 513.95,393.41 522.53,393.41 531.11,393.41 539.68,393.41 548.26,369.55 556.84,369.55 565.42,369.55 574.0,369.55 582.58,393.41 591.16,393.41 599.74,393.41 608.32,393.41 616.89,369.55 625.47,393.41 634.05,393.41 642.63,417.27 651.21,417.27 659.79,465.0 668.37,465.0 676.95,465.0 685.53,465.0 694.11,465.0 702.68,465.0 711.26,465.0 719.84,465.0 728.42,465.0 737.0,465.0 745.58,465.0 754.16,465.0 762.74,465.0 771.32,465.0 779.89,465.0 788.47,465.0 797.05,369.55 805.63,369.55 814.21,369.55 822.79,369.55 831.37,393.41 839.95,417.27 848.53,417.27 857.11,417.27 865.68,417.27 874.26,417.27 882.84,417.27 891.42,417.27 900.0,465.0"/>
+<rect x="85" y="490" width="815" height="70" fill="none" stroke="#cbd5e1"/>
+<text x="75" y="505" text-anchor="end" font-size="11" font-weight="bold" fill="#ea580c">Traffy น้ำท่วม</text>
+<text x="79" y="564.0" text-anchor="end" font-size="10" fill="#64748b">0</text>
+<text x="79" y="529.0" text-anchor="end" font-size="10" fill="#64748b">4</text>
+<text x="79" y="494.0" text-anchor="end" font-size="10" fill="#64748b">8</text>
+<rect x="133.28" y="533.75" width="6.37" height="26.25" fill="#ea580c"/>
+<rect x="141.87" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="150.44" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="159.03" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="167.6" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="176.19" y="542.5" width="6.37" height="17.5" fill="#ea580c"/>
+<rect x="184.76" y="525.0" width="6.37" height="35.0" fill="#ea580c"/>
+<rect x="193.34" y="507.5" width="6.37" height="52.5" fill="#ea580c"/>
+<rect x="201.93" y="542.5" width="6.37" height="17.5" fill="#ea580c"/>
+<rect x="210.5" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="219.07" y="542.5" width="6.37" height="17.5" fill="#ea580c"/>
+<rect x="227.66" y="542.5" width="6.37" height="17.5" fill="#ea580c"/>
+<rect x="253.39" y="533.75" width="6.37" height="26.25" fill="#ea580c"/>
+<rect x="270.56" y="542.5" width="6.37" height="17.5" fill="#ea580c"/>
+<rect x="287.7" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="347.76" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="356.34" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="364.93" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="399.24" y="533.75" width="6.37" height="26.25" fill="#ea580c"/>
+<rect x="407.81" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="416.39" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="442.13" y="542.5" width="6.37" height="17.5" fill="#ea580c"/>
+<rect x="476.44" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="485.02" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="553.66" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="562.24" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="570.82" y="542.5" width="6.37" height="17.5" fill="#ea580c"/>
+<rect x="579.4" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="605.14" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="622.29" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="630.87" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="639.45" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="656.61" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="665.19" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="673.77" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="750.98" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="759.56" y="542.5" width="6.37" height="17.5" fill="#ea580c"/>
+<rect x="793.87" y="542.5" width="6.37" height="17.5" fill="#ea580c"/>
+<rect x="802.45" y="498.75" width="6.37" height="61.25" fill="#ea580c"/>
+<rect x="811.03" y="516.25" width="6.37" height="43.75" fill="#ea580c"/>
+<rect x="819.61" y="516.25" width="6.37" height="43.75" fill="#ea580c"/>
+<rect x="828.19" y="533.75" width="6.37" height="26.25" fill="#ea580c"/>
+<rect x="845.35" y="542.5" width="6.37" height="17.5" fill="#ea580c"/>
+<rect x="853.93" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="871.08" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<rect x="879.66" y="542.5" width="6.37" height="17.5" fill="#ea580c"/>
+<rect x="896.82" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
+<text x="480" y="595" text-anchor="middle" font-size="11" fill="#334155">ค่า 20 ซม. คือเพดานเซ็นเซอร์ถนน อ่านเป็น ≥ 20 ซม. · พื้นสีแดงคือวันที่คลองแตะหรือสูงกว่าตลิ่ง</text>
+</svg>

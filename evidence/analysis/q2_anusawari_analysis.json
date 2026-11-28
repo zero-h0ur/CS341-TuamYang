@@ -1,0 +1,168 @@
+{
+  "question": "Q2: เรื่องร้องเรียนน้ำท่วมใน Traffy Fondue ของแขวงอนุสาวรีย์ เกิดขึ้นตรงกับช่วงที่เซ็นเซอร์ถนนตรวจพบน้ำขังในสัดส่วนเท่าใด และเรื่องที่อยู่นอกรัศมีอ้างอิง 500 ม. กระจุกตัวบริเวณใด?",
+  "total_flood_complaints_evaluated_pip": 543,
+  "time_match_method": "ชั่วโมงที่แจ้งและช่องรายชั่วโมงก่อนหน้าและถัดไป",
+  "public_grid_degrees": 0.003,
+  "spatial_join_vs_address_comparison": {
+    "pip_total_reports": 1473,
+    "pip_flood_reports": 543,
+    "pip_flood_missing_address_khwaeng": 38,
+    "note": "การจับพิกัดด้วย Point-in-Polygon กับขอบเขตแขวงอนุสาวรีย์ TH100502 เก็บเรื่องร้องเรียนน้ำท่วมในแขวงได้ 543 เรื่อง (มี 38 เรื่อง ที่ข้อความที่อยู่ไม่ได้ระบุคำว่า 'แขวงอนุสาวรีย์') กลุ่มที่มีชื่อแขวงในที่อยู่ ในผลเปรียบเทียบเป็นกลุ่มย่อยของรายงานที่ผ่านการตรวจพิกัด"
+  },
+  "sensor_overlap_metrics": {
+    "khwaeng_any_sensor_wet_pm1h": {
+      "matched_complaints": 139,
+      "total_complaints": 543,
+      "match_pct": 25.6
+    },
+    "khwaeng_any_sensor_wet_exact_hour": {
+      "matched_complaints": 113,
+      "total_complaints": 543,
+      "match_pct": 20.81
+    },
+    "nearest_sensor_wet_pm1h": {
+      "matched_complaints": 92,
+      "total_complaints": 543,
+      "match_pct": 16.94
+    },
+    "nearest_sensor_wet_exact_hour": {
+      "matched_complaints": 76,
+      "total_complaints": 543,
+      "match_pct": 14.0
+    },
+    "address_based_subset_pm1h": {
+      "matched_complaints": 128,
+      "total_complaints": 505,
+      "match_pct": 25.35
+    }
+  },
+  "distance_to_nearest_sensor_summary_m": {
+    "stats_m": {
+      "count": 543,
+      "min": 0.0,
+      "p25": 350.0,
+      "median": 600.0,
+      "p75": 1400.0,
+      "max": 2900.0
+    },
+    "distance_step_m": 50,
+    "within_500m_count": 220,
+    "within_500m_pct": 40.52,
+    "beyond_500m_count": 323,
+    "beyond_500m_pct": 59.48,
+    "within_500m_wet_pm1h_pct": 22.73,
+    "beyond_500m_wet_pm1h_pct": 27.55
+  },
+  "case_study_oct14_16": {
+    "description": "14–16 ต.ค. 2569 มีรายงานน้ำท่วม 49 / 52 / 50 เรื่องตามลำดับ รวม 151 เรื่อง เซ็นเซอร์ในแขวงตรวจพบน้ำขังรวม 2 ชั่วโมง",
+    "total_flood_reports_pip": 151,
+    "total_flood_reports_address_subset": 140,
+    "sensor_wet_hours": 2,
+    "daily_breakdown": [
+      {
+        "dt": "2026-10-14",
+        "traffy_flood_reports_pip": 49,
+        "traffy_flood_reports_address": 47,
+        "sensor_wet_hours": 0,
+        "max_depth_display": "0 ซม.",
+        "reports_when_khwaeng_sensor_wet_pm1h": 0,
+        "reports_beyond_500m": 34,
+        "median_dist_to_sensor_m": 900.0
+      },
+      {
+        "dt": "2026-10-15",
+        "traffy_flood_reports_pip": 52,
+        "traffy_flood_reports_address": 48,
+        "sensor_wet_hours": 2,
+        "max_depth_display": "≥ 20 ซม.",
+        "reports_when_khwaeng_sensor_wet_pm1h": 15,
+        "reports_beyond_500m": 37,
+        "median_dist_to_sensor_m": 775.0
+      },
+      {
+        "dt": "2026-10-16",
+        "traffy_flood_reports_pip": 50,
+        "traffy_flood_reports_address": 45,
+        "sensor_wet_hours": 0,
+        "max_depth_display": "0 ซม.",
+        "reports_when_khwaeng_sensor_wet_pm1h": 0,
+        "reports_beyond_500m": 36,
+        "median_dist_to_sensor_m": 725.0
+      }
+    ]
+  },
+  "recommended_sensor_hotspots_beyond_500m": [
+    {
+      "hotspot_rank": 1,
+      "recommended_sensor_lat": 13.866,
+      "recommended_sensor_lon": 100.617,
+      "flood_complaints_count": 19,
+      "complaints_during_oct14_16": 4,
+      "complaints_when_all_sensors_dry_pm1h": 15,
+      "nearest_existing_sensor_code": "FL.BKA.03",
+      "nearest_existing_sensor_name": "ถ.รามอินทรา (ซ. 5)",
+      "distance_to_nearest_sensor_m": 1460.4
+    },
+    {
+      "hotspot_rank": 2,
+      "recommended_sensor_lat": 13.869,
+      "recommended_sensor_lon": 100.62,
+      "flood_complaints_count": 17,
+      "complaints_during_oct14_16": 12,
+      "complaints_when_all_sensors_dry_pm1h": 13,
+      "nearest_existing_sensor_code": "FL.BKA.03",
+      "nearest_existing_sensor_name": "ถ.รามอินทรา (ซ. 5)",
+      "distance_to_nearest_sensor_m": 1711.3
+    },
+    {
+      "hotspot_rank": 3,
+      "recommended_sensor_lat": 13.881,
+      "recommended_sensor_lon": 100.608,
+      "flood_complaints_count": 10,
+      "complaints_during_oct14_16": 4,
+      "complaints_when_all_sensors_dry_pm1h": 6,
+      "nearest_existing_sensor_code": "FL.BKA.06",
+      "nearest_existing_sensor_name": "ถ.เทพรักษ์ (บิ๊กซีสะพานใหม่)",
+      "distance_to_nearest_sensor_m": 1037.9
+    },
+    {
+      "hotspot_rank": 4,
+      "recommended_sensor_lat": 13.884,
+      "recommended_sensor_lon": 100.599,
+      "flood_complaints_count": 10,
+      "complaints_during_oct14_16": 5,
+      "complaints_when_all_sensors_dry_pm1h": 10,
+      "nearest_existing_sensor_code": "FL.BKA.02",
+      "nearest_existing_sensor_name": "ถ.พหลโยธิน (ซ.พหลโยธิน 55/1)",
+      "distance_to_nearest_sensor_m": 878.7
+    },
+    {
+      "hotspot_rank": 5,
+      "recommended_sensor_lat": 13.872,
+      "recommended_sensor_lon": 100.614,
+      "flood_complaints_count": 9,
+      "complaints_during_oct14_16": 0,
+      "complaints_when_all_sensors_dry_pm1h": 8,
+      "nearest_existing_sensor_code": "FL.BKA.03",
+      "nearest_existing_sensor_name": "ถ.รามอินทรา (ซ. 5)",
+      "distance_to_nearest_sensor_m": 1075.7
+    },
+    {
+      "hotspot_rank": 6,
+      "recommended_sensor_lat": 13.881,
+      "recommended_sensor_lon": 100.611,
+      "flood_complaints_count": 9,
+      "complaints_during_oct14_16": 3,
+      "complaints_when_all_sensors_dry_pm1h": 8,
+      "nearest_existing_sensor_code": "FL.BKA.06",
+      "nearest_existing_sensor_name": "ถ.เทพรักษ์ (บิ๊กซีสะพานใหม่)",
+      "distance_to_nearest_sensor_m": 1134.5
+    }
+  ],
+  "key_findings": [
+    "จากรายงานน้ำท่วมในแขวง 543 เรื่อง พบ 139 เรื่องที่ตรงกับชั่วโมงน้ำขัง ในชั่วโมงที่แจ้งหรือช่องข้างเคียง และตรงกับเซ็นเซอร์ใกล้สุด 92 เรื่อง",
+    "มี 323 เรื่อง ที่ห่างจากเซ็นเซอร์ในแขวงตัวที่ใกล้สุดเกิน 500 เมตร",
+    "14–16 ต.ค. 2569 มีรายงานน้ำท่วม 49 / 52 / 50 เรื่องตามลำดับ รวม 151 เรื่อง เซ็นเซอร์ในแขวงตรวจพบน้ำขังรวม 2 ชั่วโมง",
+    "พิกัดแสดงตำแหน่งกึ่งกลางของกลุ่มรายงาน"
+  ]
+}

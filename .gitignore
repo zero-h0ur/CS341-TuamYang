@@ -31,6 +31,10 @@ data/raw/popnix/
 data/incoming/popnix/
 data/trusted/popnix_roads/
 data/trusted/popnix_rain/
+data/processed/popnix_roads/
+data/processed/popnix_rain/
+data/quarantine/popnix_roads/
+data/quarantine/popnix_rain/
 dist/
 web/dist/
 node_modules/
