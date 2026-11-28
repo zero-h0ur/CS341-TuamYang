@@ -54,7 +54,9 @@ BKK021_MIN_BANK_MSL = 2.20
 TUNNEL_SENSOR_CODE = "TN.BKA.01"
 
 DEFAULT_START_TS_BKK = "2026-09-29 15:00"
-DEFAULT_END_TS_BKK = "2026-11-28 23:00"
+DEFAULT_END_TS_BKK = "2026-11-27 23:00"
+HOTSPOT_GRID_DEG = 0.003
+PUBLIC_DISTANCE_STEP_M = 50
 EVENT_GAP_HOURS_THRESHOLD = 3
 
 
@@ -72,6 +74,33 @@ def _format_depth_display(depth_cm: Optional[float]) -> Optional[str]:
         return "≥ 20 ซม."
     val = int(depth_cm) if float(depth_cm).is_integer() else round(float(depth_cm), 1)
     return f"{val} ซม."
+
+
+def _public_coverage_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep the comparison fields at hour and grid-cell resolution."""
+    lat = row["grid_latitude"] if "grid_latitude" in row else row["latitude"]
+    lon = row["grid_longitude"] if "grid_longitude" in row else row["longitude"]
+    distance_m = round(row["nearest_sensor_dist_m"] / PUBLIC_DISTANCE_STEP_M) * PUBLIC_DISTANCE_STEP_M
+    return {
+        "report_date_bkk": row["report_date_bkk"],
+        "report_hour_bkk": row["report_hour_bkk"],
+        "khwaeng": row["khwaeng"],
+        "khet": row["khet"],
+        "grid_latitude": round(round(lat / HOTSPOT_GRID_DEG) * HOTSPOT_GRID_DEG, 3),
+        "grid_longitude": round(round(lon / HOTSPOT_GRID_DEG) * HOTSPOT_GRID_DEG, 3),
+        "address_has_anusawari": row["address_has_anusawari"],
+        "nearest_sensor_code": row["nearest_sensor_code"],
+        "nearest_sensor_dist_m": distance_m,
+        "is_beyond_500m": row["is_beyond_500m"],
+        "nearest_sensor_status_at_report": row["nearest_sensor_status_at_report"],
+        "nearest_sensor_depth_cm_at_report": row["nearest_sensor_depth_cm_at_report"],
+        "nearest_sensor_status_pm1h": row["nearest_sensor_status_pm1h"],
+        "nearest_sensor_max_depth_cm_pm1h": row["nearest_sensor_max_depth_cm_pm1h"],
+        "khwaeng_sensor_status_at_report": row["khwaeng_sensor_status_at_report"],
+        "khwaeng_sensor_status_pm1h": row["khwaeng_sensor_status_pm1h"],
+        "khwaeng_max_depth_cm_pm1h": row["khwaeng_max_depth_cm_pm1h"],
+        "khwaeng_max_depth_display_pm1h": row["khwaeng_max_depth_display_pm1h"],
+    }
 
 
 class AnusawariCuratedBuilder:
@@ -643,10 +672,15 @@ class AnusawariCuratedBuilder:
         has_trusted_popnix = (self.trusted_dir / "popnix_roads").exists() and any(
             (self.trusted_dir / "popnix_roads").rglob("*.jsonl")
         )
-        if not has_trusted_popnix and start_ts_bkk == DEFAULT_START_TS_BKK and end_ts_bkk == DEFAULT_END_TS_BKK:
+        default_window = start_ts_bkk == DEFAULT_START_TS_BKK and end_ts_bkk == DEFAULT_END_TS_BKK
+        if not prefer_trusted and not default_window:
+            raise ValueError("Snapshot replay requires the fixed study window")
+        if not prefer_trusted or (not has_trusted_popnix and default_window):
             saved_bundle = self.load_saved_tables()
             if saved_bundle is not None:
                 return saved_bundle
+            if not prefer_trusted:
+                raise FileNotFoundError(f"Missing curated snapshot tables in {self.out_dir}")
 
         hours_grid = self._generate_hourly_grid(start_ts_bkk, end_ts_bkk)
         dates = sorted({dt.strftime("%Y-%m-%d") for dt in hours_grid})
@@ -728,6 +762,7 @@ class AnusawariCuratedBuilder:
 
         return {
             "anusawari_hourly": anusawari_hourly,
+            "input_source": "source_partitions",
             "flood_events": flood_events,
             "traffy_sensor_coverage": traffy_sensor_coverage,
             "spatial_comparison": spatial_comparison,
@@ -941,21 +976,17 @@ class AnusawariCuratedBuilder:
                 khwaeng_status_pm1h = "dry"
                 khwaeng_max_depth_pm1h = 0.0
 
-            rows.append({
-                "ticket_id": rep["ticket_id"],
-                "reported_at_bkk": rep["reported_at_bkk"],
+            rows.append(_public_coverage_row({
                 "report_date_bkk": d_str,
                 "report_hour_bkk": hr,
-                "timestamp_epoch": rep["timestamp_epoch"],
                 "khwaeng": STUDY_KHWAENG,
                 "khet": STUDY_KHET,
-                "latitude": round(lat, 5),
-                "longitude": round(lon, 5),
+                "latitude": lat,
+                "longitude": lon,
                 "address_has_anusawari": rep["address_has_anusawari"],
                 "nearest_sensor_code": nearest_code,
                 "nearest_sensor_dist_m": dist_m,
-                "nearest_sensor_dist_km": round(dist_km, 3),
-                "is_beyond_500m": dist_m > 500.0,
+                "is_beyond_500m": dist_km > 0.5,
                 "nearest_sensor_status_at_report": nearest_status_exact,
                 "nearest_sensor_depth_cm_at_report": nearest_depth_exact,
                 "nearest_sensor_status_pm1h": nearest_status_pm1h,
@@ -964,12 +995,12 @@ class AnusawariCuratedBuilder:
                 "khwaeng_sensor_status_pm1h": khwaeng_status_pm1h,
                 "khwaeng_max_depth_cm_pm1h": khwaeng_max_depth_pm1h,
                 "khwaeng_max_depth_display_pm1h": _format_depth_display(khwaeng_max_depth_pm1h),
-            })
+            }))
 
         return rows
 
     def save_tables(self, built: Dict[str, Any]) -> Dict[str, Path]:
-        """Save anusawari_hourly, flood_events, and traffy_sensor_coverage as CSV, JSON, and JSONL."""
+        """Save the curated tables as CSV and JSONL."""
         saved: Dict[str, Path] = {}
         out_dir = self.out_dir
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -979,15 +1010,13 @@ class AnusawariCuratedBuilder:
             t_dir.mkdir(parents=True, exist_ok=True)
 
             csv_path = t_dir / f"{table_name}.csv"
-            json_path = t_dir / f"{table_name}.json"
             jsonl_path = t_dir / f"{table_name}.jsonl"
 
-            if rows:
-                with open(csv_path, "w", encoding="utf-8-sig", newline="") as f:
+            with csv_path.open("w", encoding="utf-8-sig", newline="") as f:
+                if rows:
                     writer = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
                     writer.writeheader()
                     writer.writerows(rows)
-            json_path.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
             jsonl_path.write_text(
                 "".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n" for r in rows),
                 encoding="utf-8",
@@ -999,18 +1028,37 @@ class AnusawariCuratedBuilder:
         return saved
 
     def load_saved_tables(self) -> Optional[Dict[str, Any]]:
-        """Load committed curated tables from data/curated/ if all three JSON files exist."""
+        """Replay the committed JSONL snapshot for the fixed study window."""
         paths = {
-            name: self.out_dir / name / f"{name}.json"
-            for name in ("anusawari_hourly", "flood_events", "traffy_sensor_coverage")
+            name: self.out_dir / name / f"{name}.jsonl"
+            for name in ("anusawari_hourly", "traffy_sensor_coverage")
         }
-        if not all(p.exists() for p in paths.values()):
+        if not all(path.is_file() for path in paths.values()):
             return None
-        sc_path = self.out_dir / "spatial_comparison.json"
-        sc = json.loads(sc_path.read_text(encoding="utf-8")) if sc_path.exists() else {}
+        tables = {}
+        for name, path in paths.items():
+            with path.open(encoding="utf-8") as f:
+                tables[name] = [json.loads(line) for line in f if line.strip()]
+        start = _parse_hour_bkk(DEFAULT_START_TS_BKK)
+        end = _parse_hour_bkk(DEFAULT_END_TS_BKK)
+        hourly = [
+            row for row in tables["anusawari_hourly"]
+            if start <= _parse_hour_bkk(row["ts_bkk"]) <= end
+        ]
+        coverage = [
+            _public_coverage_row(row) for row in tables["traffy_sensor_coverage"]
+            if start <= _parse_hour_bkk(f"{row['report_date_bkk']} {row['report_hour_bkk']:02d}:00") <= end
+        ]
+        # Rebuild event spans from the retained hours, including events at the cutoff.
+        spatial_comparison = {
+            "pip_total_reports": sum(row["total_reports"] for row in hourly),
+            "pip_flood_reports": len(coverage),
+            "pip_flood_missing_address_khwaeng": sum(not row["address_has_anusawari"] for row in coverage),
+        }
         return {
-            "anusawari_hourly": json.loads(paths["anusawari_hourly"].read_text(encoding="utf-8")),
-            "flood_events": json.loads(paths["flood_events"].read_text(encoding="utf-8")),
-            "traffy_sensor_coverage": json.loads(paths["traffy_sensor_coverage"].read_text(encoding="utf-8")),
-            "spatial_comparison": sc,
+            "input_source": "snapshot",
+            "anusawari_hourly": hourly,
+            "flood_events": self._build_flood_events(hourly),
+            "traffy_sensor_coverage": coverage,
+            "spatial_comparison": spatial_comparison,
         }

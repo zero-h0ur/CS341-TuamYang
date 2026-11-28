@@ -1,11 +1,12 @@
 """End-to-End Runner for Issue #24 (Curated Tables) and Issue #25 (Q1 & Q2 Analysis + Charts).
 
 Usage:
-    python -X utf8 scripts/run_anusawari_curated.py
+    python -X utf8 scripts/run_anusawari_curated.py --source snapshot
 """
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import sys
@@ -20,9 +21,16 @@ from src.curated.anusawari_builder import AnusawariCuratedBuilder  # noqa: E402
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--source", choices=("auto", "snapshot"), default="auto",
+        help="Use source partitions when available, or replay the saved curated JSONL snapshot.",
+    )
+    args = parser.parse_args()
     print("=== Building Issue #24 Curated Tables for Khwaeng Anusawari ===")
     builder = AnusawariCuratedBuilder(base_dir=ROOT)
-    built = builder.build_all()
+    built = builder.build_all(prefer_trusted=args.source != "snapshot")
+    print(f"  - Input source: {built['input_source']}")
     saved_tables = builder.save_tables(built)
 
     hourly = built["anusawari_hourly"]
@@ -57,8 +65,8 @@ def main() -> int:
 
     # Save hotspots CSV for quick reference in report
     hotspots = q2["recommended_sensor_hotspots_beyond_500m"]
-    if hotspots:
-        with open(out_dir / "q2_recommended_hotspots.csv", "w", encoding="utf-8-sig", newline="") as f:
+    with (out_dir / "q2_recommended_hotspots.csv").open("w", encoding="utf-8-sig", newline="") as f:
+        if hotspots:
             writer = csv.DictWriter(f, fieldnames=list(hotspots[0].keys()))
             writer.writeheader()
             writer.writerows(hotspots)
@@ -77,7 +85,7 @@ def main() -> int:
         print(f"  - Generated chart {c_name}: {c_path}")
 
     # Write comprehensive Markdown summary for the report
-    md = _build_markdown_summary(hourly, events, coverage, q1, q2)
+    md = _build_markdown_summary(hourly, events, coverage, q1, q2, built["input_source"])
     summary_path = out_dir / "analysis_summary.md"
     summary_path.write_text(md, encoding="utf-8")
     print(f"  - Saved summary report: {summary_path}")
@@ -85,20 +93,22 @@ def main() -> int:
     return 0
 
 
-def _build_markdown_summary(hourly, events, coverage, q1, q2) -> str:
+def _build_markdown_summary(hourly, events, coverage, q1, q2, input_source) -> str:
     ev_sum = q1["flood_events_summary"]
     dur_stats = ev_sum["uncensored_duration_hours_stats"]
     main_ev = q1["main_event_sep30_oct03"]["daily_breakdown"]
     ov = q2["sensor_overlap_metrics"]
     dist_sum = q2["distance_to_nearest_sensor_summary_m"]
-    oct_days = q2["case_study_oct14_16"]["daily_breakdown"]
+    oct_case = q2["case_study_oct14_16"]
     hotspots = q2["recommended_sensor_hotspots_beyond_500m"]
+    inputs = "snapshot ตาราง Curated (JSONL) ใน repo" if input_source == "snapshot" else "พาร์ทิชันข้อมูลต้นทางในเครื่อง"
 
     lines = [
         "# ผลการสร้างตาราง Curated (#24) และการวิเคราะห์ Q1–Q2 (#25): พื้นที่ศึกษาแขวงอนุสาวรีย์ เขตบางเขน",
         "",
-        "> **ผู้รับผิดชอบ:** `@nustapark6709650334` (Issue #24, Issue #25 Q1) และ `@ronnakrit303` (Issue #25 Q2)  ",
-        "> **ช่วงเวลาข้อมูล:** `2026-09-29 15:00` ถึง `2026-11-28 23:00` (เวลาไทย UTC+7, รวม **1,449 ชั่วโมง**)  ",
+        "> **ผู้รับผิดชอบ** `@nustapark6709650334` (Issue #24, Issue #25 Q1) และ `@ronnakrit303` (Issue #25 Q2)",
+        f"> **ช่วงเวลาข้อมูล** {q1['study_window']} ตามเวลาไทย (UTC+7) สิ้นสุดที่วันสุดท้ายที่จบวันแล้ว",
+        f"> **ข้อมูลที่ใช้รัน** {inputs}",
         "> **แหล่งข้อมูลและเครดิต (Attribution):** ข้อมูลระดับน้ำบนถนนและน้ำฝนรายชั่วโมงจาก สำนักการระบายน้ำ กรุงเทพมหานคร ผ่าน POPNIX Flood (`flood.pop.in.th`) ร่วมกับข้อมูลระดับน้ำคลองบางบัว (`BKK021`) และข้อมูลฝนบางสถานีจาก สถาบันสารสนเทศทรัพยากรน้ำ (สสน. / ThaiWater) และเรื่องร้องเรียนจาก Traffy Fondue",
         "",
         "---",
@@ -107,21 +117,24 @@ def _build_markdown_summary(hourly, events, coverage, q1, q2) -> str:
         "",
         "| ชื่อตาราง | จำนวนแถว | หน่วยของตาราง (Grain) | ข้อตกลงคุณภาพข้อมูลที่บังคับใช้ |",
         "| :--- | :---: | :--- | :--- |",
-        f"| `data/curated/anusawari_hourly` | **{len(hourly):,}** | 1 แถว = 1 ชั่วโมง (`2026-09-29 15:00` – `2026-11-28 23:00`) | รวมชั่วโมงที่ไม่มีเหตุการณ์, `null != 0`, `sensors_usable` = 6 ก่อน 29 ต.ค. และ 7 หลัง `TN.BKA.01` เริ่มส่งค่า, เพดานความลึก `≥ 20 ซม.` (`depth_censored = true`), ไม่หาค่าเฉลี่ยความลึก |",
-        f"| `data/curated/flood_events` | **{len(events):,}** | 1 แถว = 1 เหตุการณ์น้ำขัง (ห่างกันเกิน 3 ชม. นับเป็นคนละครั้ง) | เหตุการณ์ที่ 1 (`2026-09-29 15:00` – `2026-10-02 18:00`) ติดธง `start_censored = true` เพราะ POPNIX เริ่มบันทึกขณะมีน้ำขังอยู่แล้ว |",
-        f"| `data/curated/traffy_sensor_coverage` | **{len(coverage):,}** | 1 แถว = 1 เรื่องร้องเรียนน้ำท่วมในแขวงอนุสาวรีย์ (Point-in-Polygon) | ตัดข้อความร้องเรียน ที่อยู่ และข้อมูลส่วนบุคคลออกทั้งหมด, คำนวณระยะถึง sensor ที่ใกล้สุดและสถานะ sensor (`wet`/`dry`/`no_data`) ณ ชั่วโมงแจ้งและ `±1 ชม.` |",
+        f"| `data/curated/anusawari_hourly` | **{len(hourly):,}** | 1 แถวต่อชั่วโมง | รวมชั่วโมงที่ไม่มีเหตุการณ์ แยกข้อมูลขาดหาย (`null`) จากค่าที่วัดได้ 0 และแสดงเพดานความลึก `≥ 20 ซม.` |",
+        f"| `data/curated/flood_events` | **{len(events):,}** | 1 แถวต่อเหตุการณ์น้ำขัง (ห่างกันเกิน 3 ชม. นับแยก) | ติดธง `start_censored` สำหรับเหตุการณ์ที่มีน้ำขังอยู่แล้วเมื่อเริ่มเก็บข้อมูล |",
+        f"| `data/curated/traffy_sensor_coverage` | **{len(coverage):,}** | 1 แถวต่อรายงานน้ำท่วมที่พิกัดอยู่ในแขวง | เก็บพิกัดกึ่งกลางกริดและเวลาเป็นรายชั่วโมง ตัดรหัสเรื่อง พิกัดจริง ข้อความและที่อยู่จากไฟล์เผยแพร่ |",
+        "",
+        "รันซ้ำจาก snapshot ด้วย `python -X utf8 scripts/run_anusawari_curated.py --source snapshot`",
         "",
         "---",
         "",
         "## 2. ผลการวิเคราะห์ Q1: ปริมาณฝน + ระดับน้ำคลองบางบัว (`BKK021`) $\\rightarrow$ น้ำขังบนถนนและระยะเวลาน้ำขัง",
         "",
-        "### 2.1 เหตุการณ์หลัก `30 ก.ย. – 3 ต.ค. 2569` (คลองล้นตลิ่ง vs น้ำท่วมจากฝน)",
+        "### 2.1 ฝน ระดับคลอง และน้ำบนถนนช่วง 30 ก.ย. – 3 ต.ค. 2569",
         "| วันที่ | Freeboard คลอง BKK021 ต่ำสุด (ม.) | ชม. ที่คลองล้นตลิ่ง | ฝนสะสมรายวัน `r1h` (มม.) | Peak `r1h` / `r3h` (มม.) | ชม. ที่ถนนเจอน้ำ (`>= 1 ซม.`) | ชม. ที่ถนนท่วม (`>= 10 ซม.`) | ความลึกสูงสุดบนถนน | เรื่องน้ำท่วม Traffy (เรื่อง) |",
         "| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for d in main_ev:
+        freeboard = f"{d['min_freeboard_m']:+.3f}" if d["min_freeboard_m"] is not None else "—"
         lines.append(
-            f"| **{d['dt']}** | `{d['min_freeboard_m']:+.3f}` | {d['canal_overflow_hours']} ชม. | {d['rain_daily_sum_r1h_mm']} | {d['peak_r1h_mm']} / {d['peak_r3h_mm']} | **{d['road_wet_hours']} ชม.** ({d['wet_window_hours']}) | {d['road_wet_10cm_hours']} ชม. | **{d['max_road_depth_display']}** | {d['traffy_flood_reports']} |"
+            f"| **{d['dt']}** | `{freeboard}` | {d['canal_overflow_hours']} ชม. | {d['rain_daily_sum_r1h_mm']} | {d['peak_r1h_mm']} / {d['peak_r3h_mm']} | **{d['road_wet_hours']} ชม.** ({d['wet_window_hours']}) | {d['road_wet_10cm_hours']} ชม. | **{d['max_road_depth_display'] or '—'}** | {d['traffy_flood_reports']} |"
         )
 
     lines.extend([
@@ -145,42 +158,54 @@ def _build_markdown_summary(hourly, events, coverage, q1, q2) -> str:
 
     lines.extend([
         "",
+        q1["key_findings"][0],
+        "",
+        q1["key_findings"][-1],
+        "",
         "### 2.3 สรุประยะเวลาน้ำขังจาก `flood_events` (ตัด `start_censored = true` ออกตามข้อตกลง)",
         f"- **จำนวนเหตุการณ์น้ำขังทั้งหมด:** **{ev_sum['total_events_detected']} ครั้ง**",
-        f"- **เหตุการณ์ที่ตัดออกจากการหาค่าสถิติระยะเวลา (`start_censored = true`):** 1 ครั้ง คือ **Event #1 (`2026-09-29 15:00` – `2026-10-02 18:00`)** กินเวลาที่สังเกตได้ 76 ชม. (เจอน้ำ 74 ชม., ความลึกสูงสุด `≥ 20 ซม.`, freeboard ต่ำสุด `-0.295 ม.`) เนื่องจาก POPNIX เริ่มบันทึกขณะน้ำท่วมขังอยู่แล้ว",
-        f"- **สถิติระยะเวลาน้ำขังของเหตุการณ์ที่ทราบเวลาเริ่มจริง ({ev_sum['uncensored_events_count']} ครั้ง):**",
-        f"  - ระยะเวลารวม (`duration_hours`): ต่ำสุด **{dur_stats['min']} ชม.**, ค่ากลาง (Median) **{dur_stats['median']} ชม.** (IQR: `{dur_stats['p25']}–{dur_stats['p75']} ชม.`), สูงสุด **{dur_stats['max']} ชม.** (เหตุการณ์วันที่ 3 ต.ค. `11:00–22:00 น.`)",
+        f"- ตัดออกจากสถิติระยะเวลา **{ev_sum['excluded_start_censored_count']} ครั้ง** เพราะพบว่ามีน้ำขังอยู่แล้วเมื่อเริ่มเก็บข้อมูล",
+        f"- สรุป {ev_sum['uncensored_events_count']} เหตุการณ์ที่ใช้คำนวณสถิติได้",
+        f"  - ระยะเวลาจากชั่วโมงแรกถึงชั่วโมงสุดท้ายที่ตรวจพบ ต่ำสุด **{dur_stats['min']} ชม.** ค่ากลาง **{dur_stats['median']} ชม.** (IQR `{dur_stats['p25']}–{dur_stats['p75']} ชม.`) สูงสุด **{dur_stats['max']} ชม.**",
         f"  - เหตุการณ์ที่ความลึกตั้งแต่ `10 ซม.` ขึ้นไป: **{ev_sum['uncensored_events_reaching_10cm_count']} ครั้ง** (และแตะเพดาน `≥ 20 ซม.` จำนวน **{ev_sum['uncensored_events_reaching_ceiling_20cm_count']} ครั้ง**)",
         "",
         "---",
         "",
-        "## 3. ผลการวิเคราะห์ Q2: สัดส่วนเรื่องร้องเรียนน้ำท่วม Traffy ที่ตรงกับเซ็นเซอร์ และจุดบอด (`> 500 ม.`)",
+        "## 3. ผล Q2 เรื่องร้องเรียน Traffy ที่ตรงกับเซ็นเซอร์และกลุ่มรายงานนอกรัศมี 500 ม.",
         "",
         "### 3.1 สัดส่วนเรื่องน้ำท่วมที่เกิดตอนเซ็นเซอร์เจอน้ำ (`±1 ชั่วโมง` และชั่วโมงเดียวกัน)",
+        "",
+        f"ในตาราง `±1 ชม.` หมายถึง {q2['time_match_method']} เวลาแจ้งเป็นเวลาที่มีคนส่งรายงาน",
+        "",
         "| วิธีคัดกรองเรื่องน้ำท่วมในแขวงอนุสาวรีย์ | จำนวนเรื่องน้ำท่วมทั้งหมด | ตรงกับเวลาที่เซ็นเซอร์ในแขวงเจอน้ำ (`±1 ชม.`) | ตรงกับเวลาที่เซ็นเซอร์ในแขวงเจอน้ำ (ชม. เดียวกัน) | ตรงกับเซ็นเซอร์ตัวที่ใกล้จุดแจ้งที่สุด (`±1 ชม.`) |",
         "| :--- | :---: | :---: | :---: | :---: |",
         f"| **พิกัด Point-in-Polygon (`TH100502`)** | **{q2['total_flood_complaints_evaluated_pip']} เรื่อง** | **{ov['khwaeng_any_sensor_wet_pm1h']['matched_complaints']} เรื่อง ({ov['khwaeng_any_sensor_wet_pm1h']['match_pct']}%)** | {ov['khwaeng_any_sensor_wet_exact_hour']['matched_complaints']} เรื่อง ({ov['khwaeng_any_sensor_wet_exact_hour']['match_pct']}%) | {ov['nearest_sensor_wet_pm1h']['matched_complaints']} เรื่อง ({ov['nearest_sensor_wet_pm1h']['match_pct']}%) |",
-        f"| **เฉพาะที่มีคำว่า 'แขวงอนุสาวรีย์' ในที่อยู่** | **{ov['address_based_subset_pm1h']['total_complaints']} เรื่อง** | **{ov['address_based_subset_pm1h']['matched_complaints']} เรื่อง ({ov['address_based_subset_pm1h']['match_pct']}%)** | - | - |",
-        "| *ผลสแกนเบื้องต้น (`scan_popnix_districts.py`)* | *527 เรื่อง* | *128 เรื่อง (24.29%)* | - | - |",
+        f"| **พิกัดในแขวงและมีชื่อแขวงในที่อยู่** | **{ov['address_based_subset_pm1h']['total_complaints']} เรื่อง** | **{ov['address_based_subset_pm1h']['matched_complaints']} เรื่อง ({ov['address_based_subset_pm1h']['match_pct']}%)** | - | - |",
         "",
-        "### 3.2 กรณีศึกษา `14–16 ต.ค. 2569`: คนแจ้งน้ำท่วม 44–51 เรื่อง/วัน แต่เซ็นเซอร์เจอน้ำแค่ 2 ชม.",
+        "### 3.2 กรณีศึกษา 14–16 ต.ค. 2569",
+        "",
+        oct_case["description"],
+        "",
         "| วันที่ | เรื่องน้ำท่วม Traffy (Point-in-Polygon) | เรื่องน้ำท่วม Traffy (ตามชื่อในที่อยู่) | ชม. ที่เซ็นเซอร์ถนนเจอน้ำ | ความลึกสูงสุดที่เซ็นเซอร์วัดได้ | เรื่องที่ห่างเซ็นเซอร์ `> 500 ม.` | ระยะห่างเซ็นเซอร์ค่ากลาง (ม.) |",
         "| :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ])
-    for d in oct_days:
+    for d in oct_case["daily_breakdown"]:
         lines.append(
-            f"| **{d['dt']}** | **{d['traffy_flood_reports_pip']} เรื่อง** | {d['traffy_flood_reports_address']} เรื่อง | **{d['sensor_wet_hours']} ชม.** | {d['max_depth_display'] or '0 ซม.'} | {d['reports_beyond_500m']} เรื่อง | {d['median_dist_to_sensor_m']} ม. |"
+            f"| **{d['dt']}** | **{d['traffy_flood_reports_pip']} เรื่อง** | {d['traffy_flood_reports_address']} เรื่อง | **{d['sensor_wet_hours']} ชม.** | {d['max_depth_display'] or '—'} | {d['reports_beyond_500m']} เรื่อง | {d['median_dist_to_sensor_m']} ม. |"
         )
 
     lines.extend([
         "",
         f"### 3.3 จุดกระจุกตัวของเรื่องร้องเรียนที่ห่างเซ็นเซอร์เกิน 500 เมตร ({dist_sum['beyond_500m_count']} / {q2['total_flood_complaints_evaluated_pip']} เรื่อง = {dist_sum['beyond_500m_pct']}%)",
-        "| อันดับ | พิกัดแนะนำ `(lat, lon)` | บริเวณ / แนวถนน-ซอย | จำนวนเรื่องน้ำท่วม | เรื่องในช่วง `14–16 ต.ค.` | เซ็นเซอร์ปัจจุบันที่ใกล้สุด | ระยะห่าง (ม.) |",
-        "| :---: | :---: | :--- | :---: | :---: | :---: | :---: |",
+        "",
+        f"คำนวณเกณฑ์ 500 เมตรจากพิกัดจริงก่อนลดความละเอียด จากนั้นรวมรายงานด้วยกริด {q2['public_grid_degrees']} องศา (ประมาณ 300 เมตร) แสดงเฉพาะกริดที่มีอย่างน้อย 3 เรื่อง ค่าระยะห่างรายงานที่เผยแพร่ปัดทีละ {dist_sum['distance_step_m']} เมตร",
+        "",
+        "| อันดับ | กึ่งกลางกริด `(lat, lon)` | จำนวนเรื่องน้ำท่วม | เรื่องในช่วง 14–16 ต.ค. | เซ็นเซอร์ที่ใกล้กึ่งกลางกริดที่สุด | ระยะจากกึ่งกลางกริด (ม.) |",
+        "| :---: | :---: | :---: | :---: | :---: | :---: |",
     ])
     for hs in hotspots:
         lines.append(
-            f"| **#{hs['hotspot_rank']}** | `({hs['recommended_sensor_lat']}, {hs['recommended_sensor_lon']})` | {hs['area_label_th']} | **{hs['flood_complaints_count']} เรื่อง** | {hs['complaints_during_oct14_16']} เรื่อง | `{hs['nearest_existing_sensor_code']}` | {hs['distance_to_nearest_sensor_m']} ม. |"
+            f"| **#{hs['hotspot_rank']}** | `({hs['recommended_sensor_lat']}, {hs['recommended_sensor_lon']})` | **{hs['flood_complaints_count']} เรื่อง** | {hs['complaints_during_oct14_16']} เรื่อง | `{hs['nearest_existing_sensor_code']}` | {hs['distance_to_nearest_sensor_m']} ม. |"
         )
 
     lines.extend([
@@ -191,7 +216,7 @@ def _build_markdown_summary(hourly, events, coverage, q1, q2) -> str:
         "1. [`fig1_main_event_sep30_oct03.svg`](./fig1_main_event_sep30_oct03.svg) — เหตุการณ์หลัก `30 ก.ย. – 3 ต.ค. 2569` (ฝน `r1h`, Freeboard คลองบางบัว, ความลึกน้ำบนถนนเพดาน `≥ 20 ซม.`, และยอดแจ้ง Traffy รายชั่วโมง)",
         "2. [`fig2_q1_rain_freeboard_vs_road_depth.svg`](./fig2_q1_rain_freeboard_vs_road_depth.svg) — ความสัมพันธ์ระหว่างฝนสะสม `r3h` กับ Freeboard คลองบางบัว แยกตามระดับน้ำขังบนถนน",
         "3. [`fig3_q2_daily_sensor_vs_traffy_oct.svg`](./fig3_q2_daily_sensor_vs_traffy_oct.svg) — เปรียบเทียบชั่วโมงน้ำขังจากเซ็นเซอร์กับเรื่องร้องเรียนน้ำท่วม Traffy รายวัน ชี้เป้ากรณีศึกษา `14–16 ต.ค.`",
-        "4. [`fig4_q2_sensor_coverage_hotspots_map.svg`](./fig4_q2_sensor_coverage_hotspots_map.svg) — แผนที่ขอบเขตแขวงอนุสาวรีย์ รัศมี 500 ม. รอบเซ็นเซอร์ทั้ง 7 จุด จุดแจ้ง Traffy และพิกัดแนะนำติดตั้งเซ็นเซอร์เพิ่ม",
+        "4. [`fig4_q2_sensor_coverage_hotspots_map.svg`](./fig4_q2_sensor_coverage_hotspots_map.svg) — ขอบเขตแขวงอนุสาวรีย์ รัศมีอ้างอิง 500 เมตรรอบเซ็นเซอร์ และกึ่งกลางกริดของกลุ่มรายงานที่อยู่ไกล",
         "",
     ])
     return "\n".join(lines)

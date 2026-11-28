@@ -9,23 +9,22 @@ Strictly enforces all Issue #25 data agreements:
   while retaining it for narrative analysis of the Sep 30 - Oct 3 main event.
 - Formats all 20 cm readings as "≥ 20 ซม." (sensor ceiling); never computes mean depth_cm.
 - Separates tunnel sensor TN.BKA.01 (active from 2026-10-29) from the 6 regular road sensors (FL.BKA.*).
-- Highlights the Sep 30 - Oct 3 main event (Sep 30 - Oct 2 canal overflow vs Oct 3 rain-driven road flooding)
-  and the Oct 14 - 16 Q2 case study (47/48/45 flood complaints/day vs 2 sensor wet hours on Oct 15).
+- Highlights the Sep 30 - Oct 3 and Oct 14 - 16 case studies using the curated tables.
 - Generates 4 publication-ready SVG charts and reproducible JSON/CSV/Markdown artifacts in evidence/analysis/.
 """
 
 from __future__ import annotations
 
 import csv
-import json
-import statistics
+from html import escape
 from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from scripts.build_reference_spatial import haversine_km, parse_wkt_polygons
 from src.curated.anusawari_builder import (
-    STUDY_KHET,
+    HOTSPOT_GRID_DEG,
+    PUBLIC_DISTANCE_STEP_M,
     STUDY_KHWAENG,
     TUNNEL_SENSOR_CODE,
     _format_depth_display,
@@ -168,8 +167,10 @@ class AnusawariAnalyzer:
         tunnel_vs_roads = {
             "regular_road_sensors": {
                 "sensor_codes": sorted(c for c in self.sensors_meta if c != TUNNEL_SENSOR_CODE),
-                "sensor_count": 6,
-                "active_window": "2026-09-29 16:00 to 2026-11-28 23:00",
+                "sensor_count": sum(code != TUNNEL_SENSOR_CODE for code in self.sensors_meta),
+                "active_window": (
+                    [road_valid_rows[0]["ts_bkk"], road_valid_rows[-1]["ts_bkk"]] if road_valid_rows else None
+                ),
                 "usable_hours": len(road_valid_rows),
                 "wet_hours_ge_1cm": len(road_wet_rows),
                 "wet_hours_ge_10cm": sum(1 for r in road_valid_rows if float(r["max_road_depth_cm"]) >= 10.0),
@@ -191,7 +192,7 @@ class AnusawariAnalyzer:
                 "max_depth_display": _format_depth_display(
                     max((float(r["tunnel_depth_cm"]) for r in tunnel_rows), default=None)
                 ),
-                "note": "TN.BKA.01 เริ่มมีข้อมูลตั้งแต่วันที่ 29 ต.ค. 2569 (ก่อนหน้านั้นเป็น null จึงมี usable sensors 6 ตัวในช่วง ก.ย.–ต.ค.)",
+                "first_observed_hour": tunnel_rows[0]["ts_bkk"] if tunnel_rows else None,
             },
         }
 
@@ -232,27 +233,31 @@ class AnusawariAnalyzer:
         uncensored_durations = [float(e["duration_hours"]) for e in uncensored_events]
         uncensored_wet_hours = [float(e["wet_hours_count"]) for e in uncensored_events]
         uncensored_ge_10cm = [e for e in uncensored_events if (e.get("max_depth_cm") or 0) >= 10.0]
+        duration_stats = _quantile_summary(uncensored_durations)
+        dry = _summarize_rain_group(rain_road_dry)
+        deep = _summarize_rain_group(rain_road_ceiling_20cm)
+        study_window = (
+            f"{self.hourly[0]['ts_bkk'][:16]} ถึง {self.hourly[-1]['ts_bkk'][:16]} "
+            f"({len(self.hourly):,} ชม.)"
+        ).replace("T", " ") if self.hourly else None
 
         return {
             "question": (
                 "Q1: เมื่อฝนตกในแขวงอนุสาวรีย์ ปริมาณฝน (r1h/r3h) และระยะพ้นตลิ่งคลองบางบัว (BKK021 freeboard) "
                 "ระดับใดที่ทำให้เกิดน้ำขังบนถนนตั้งแต่ 10 ซม. ขึ้นไป และเมื่อเกิดน้ำขังแล้วกินเวลานานกี่ชั่วโมง?"
             ),
-            "study_window": "2026-09-29 15:00 to 2026-11-28 23:00 (1,449 hours)",
+            "study_window": study_window,
             "rain_hours_comparison_by_road_depth": {
-                "rain_but_road_dry_0cm": _summarize_rain_group(rain_road_dry),
+                "rain_but_road_dry_0cm": dry,
                 "rain_and_road_slight_1_to_9cm": _summarize_rain_group(rain_road_slight_1_9cm),
                 "rain_and_road_flooded_10_to_19cm": _summarize_rain_group(rain_road_wet_10_19cm),
-                "rain_and_road_at_ceiling_ge_20cm": _summarize_rain_group(rain_road_ceiling_20cm),
+                "rain_and_road_at_ceiling_ge_20cm": deep,
                 "rain_and_road_ge_10cm_combined": _summarize_rain_group(rain_road_wet_10cm_all),
             },
             "canal_freeboard_and_rain_interaction": dict(sorted(matrix_counts.items())),
             "tunnel_vs_regular_roads": tunnel_vs_roads,
             "main_event_sep30_oct03": {
-                "description": (
-                    "เหตุการณ์หลัก 30 ก.ย. – 3 ต.ค. 2569: เปรียบเทียบน้ำท่วมจากคลองล้นตลิ่ง (30 ก.ย.–2 ต.ค.) "
-                    "กับน้ำท่วมขังจากฝนตกโดยที่คลองไม่ล้นตลิ่ง (3 ต.ค.)"
-                ),
+                "description": "เหตุการณ์ 30 ก.ย. – 3 ต.ค. 2569 เปรียบเทียบฝน ระดับคลอง และน้ำขังบนถนนรายวัน",
                 "daily_breakdown": main_event_daily,
             },
             "flood_events_summary": {
@@ -268,13 +273,13 @@ class AnusawariAnalyzer:
                         "max_depth_display": e["max_depth_display"],
                         "min_freeboard_m": e["min_freeboard_m"],
                         "reason_excluded_from_duration_stats": (
-                            "start_censored=True: POPNIX เริ่มบันทึกเมื่อ 29 ก.ย. 15:00–16:00 ขณะที่มีน้ำท่วมขังอยู่แล้ว จึงไม่ทราบเวลาเริ่มจริง"
+                            "start_censored=True: พบว่ามีน้ำขังตั้งแต่ชั่วโมงแรกของชุดข้อมูล จึงไม่ทราบเวลาเริ่มจริง"
                         ),
                     }
                     for e in censored_events
                 ],
                 "uncensored_events_count": len(uncensored_events),
-                "uncensored_duration_hours_stats": _quantile_summary(uncensored_durations),
+                "uncensored_duration_hours_stats": duration_stats,
                 "uncensored_wet_hours_stats": _quantile_summary(uncensored_wet_hours),
                 "uncensored_events_reaching_10cm_count": len(uncensored_ge_10cm),
                 "uncensored_events_reaching_ceiling_20cm_count": sum(
@@ -285,24 +290,22 @@ class AnusawariAnalyzer:
                 ),
             },
             "key_findings": [
-                "1. เปรียบเทียบชั่วโมงที่มีฝนตก (r1h > 0 หรือ r3h > 0): ในชั่วโมงที่ฝนตกแต่ถนนแห้ง (0 ซม.) ค่ากลาง (median) ของ r1h = "
-                f"{_summarize_rain_group(rain_road_dry)['r1h_mm']['median']} มม. และ r3h = {_summarize_rain_group(rain_road_dry)['r3h_mm']['median']} มม. "
-                "(ระยะพ้นตลิ่งคลองบางบัว median +0.62 ม.) ในขณะที่ชั่วโมงที่ถนนมีน้ำขังตั้งแต่ 10 ซม. ขึ้นไป เกิดขึ้นได้ใน 2 กลไกหลัก คือ "
-                "(ก) คลองบางบัวล้นตลิ่งหรือปริ่มตลิ่ง (freeboard <= +0.10 ม.) ซึ่งแม้ฝนเพิ่มเพียง 1–6 มม./3 ชม. ก็ทำให้น้ำขังระดับ ≥ 20 ซม. ต่อเนื่อง และ "
-                "(ข) ฝนตกสะสมในพื้นที่ (เช่น วันที่ 3 ต.ค. ฝนรวม 14.2–14.6 มม., peak r1h = 4.0 มม., peak r3h = 8.6 มม.) ทำให้น้ำท่วมถนน ≥ 20 ซม. นาน 12 ชม. แม้คลองต่ำกว่าตลิ่ง (+0.08 ถึง +0.31 ม.)",
-                "2. เหตุการณ์หลัก 30 ก.ย. – 3 ต.ค. 2569: ช่วง 30 ก.ย. – 2 ต.ค. คลองบางบัวล้นตลิ่งต่อเนื่อง (freeboard ต่ำสุด -0.225 ม., -0.174 ม., -0.095 ม.) "
-                "ทำให้ถนนมีน้ำขัง 24 / 24 / 19 ชั่วโมงต่อวัน (ความลึกสูงสุด ≥ 20 ซม.) ส่วนวันที่ 3 ต.ค. ระดับน้ำคลองลดลงต่ำกว่าตลิ่งแล้ว (freeboard ต่ำสุด +0.082 ม.) "
-                "แต่เกิดฝนตกสะสมในแขวง 14.2 มม. (สถานีรหัส 1 วัดได้ 14.2 มม. / สถานีใกล้เคียง 14.6 มม.) ส่งผลให้ถนนท่วมขัง 12 ชั่วโมง (11:00–22:00 น.) สูงสุด ≥ 20 ซม.",
-                "3. การแยกอุโมงค์ TN.BKA.01 ออกจากถนนปกติ 6 จุด: TN.BKA.01 (อุโมงค์ทางลอดราบ 11) เริ่มมีข้อมูลเมื่อ 29 ต.ค. 2569 และพบน้ำขังเพียง "
-                f"{len(tunnel_wet_rows)} ชั่วโมงจาก {len(tunnel_rows)} ชั่วโมงที่ใช้ได้ ในขณะที่เหตุการณ์น้ำขังหลักในช่วง ก.ย.–ต.ค. มาจากเซ็นเซอร์ถนนผิวจราจร 6 จุด (FL.BKA.02..08)",
-                f"4. ระยะเวลาน้ำขังจาก flood_events (รวม {len(self.events)} เหตุการณ์): เมื่อตัดเหตุการณ์ที่ 1 (29 ก.ย. 15:00 – 2 ต.ค. 18:00, กินเวลาที่สังเกตได้ 76 ชม. / เจอน้ำ 74 ชม.) "
-                f"ออกเนื่องจาก start_censored = True เหลือเหตุการณ์ที่ทราบเวลาเริ่มจริง {len(uncensored_events)} ครั้ง มีระยะเวลาน้ำขังตั้งแต่ "
-                f"{int(min(uncensored_durations))} ถึง {int(max(uncensored_durations))} ชั่วโมง (ค่ากลาง median = {_quantile_summary(uncensored_durations)['median']} ชม., "
-                f"IQR = {_quantile_summary(uncensored_durations)['p25']}–{_quantile_summary(uncensored_durations)['p75']} ชม.) โดยมี 3 เหตุการณ์ที่ระดับน้ำแตะเพดาน ≥ 20 ซม.",
+                f"ใน {deep['hours_count']} ชั่วโมงที่มีฝนและถนนมีน้ำขัง ≥ 20 ซม. "
+                f"คลองแตะหรือสูงกว่าขอบตลิ่ง {deep['canal_overflow_hours']} ชั่วโมง "
+                f"ฝนรายชั่วโมงของกลุ่มนี้มีค่ากลาง {deep['r1h_mm']['median']} มม."
+                if deep["hours_count"] else "ช่วงที่ศึกษายังไม่พบฝนร่วมกับน้ำบนถนน ≥ 20 ซม.",
+                f"กลุ่มฝนตกที่ถนนต่ำกว่า 1 ซม. มี {dry['hours_count']} ชั่วโมง "
+                f"และฝนสะสม 3 ชั่วโมงมีค่ากลาง {dry['r3h_mm']['median']} มม."
+                if dry["hours_count"] else "ช่วงที่ศึกษายังไม่พบชั่วโมงที่มีฝนและน้ำบนถนนต่ำกว่า 1 ซม.",
+                f"จาก {duration_stats['count']} เหตุการณ์ที่ใช้สรุประยะเวลา "
+                f"ช่วงระหว่างชั่วโมงแรกถึงสุดท้ายที่ตรวจพบมีค่ากลาง {duration_stats['median']} ชั่วโมง"
+                if uncensored_durations else "ไม่มีเหตุการณ์ที่ใช้สรุประยะเวลาได้",
+                "ผลนี้อธิบายสิ่งที่พบร่วมกันในชั่วโมงเดียวกัน การหาเกณฑ์ฝนช่วงเริ่มน้ำขัง "
+                "ต้องแยกวิเคราะห์ชั่วโมงแรกที่แตะเกณฑ์เพิ่มเติม",
             ],
             "limitations": [
-                "POPNIX เริ่มมีข้อมูลตั้งแต่วันที่ 29 ก.ย. 2569 เวลา 15:00–16:00 น. ทำให้ช่วงข้อมูลศึกษาเหลือประมาณ 2 เดือน และเดือน พ.ย. แทบไม่มีฝนหนักหรือน้ำขังยาว",
-                "เหตุการณ์แรก (Event 1: 29 ก.ย. 15:00 – 2 ต.ค. 18:00) มี start_censored = True จึงต้องตัดออกจากการคำนวณสถิติระยะเวลาน้ำขัง",
+                "ระยะเวลาคำนวณจากชั่วโมงแรกถึงชั่วโมงสุดท้ายที่ตรวจพบในแต่ละเหตุการณ์ อาจมีช่วงเว้นระหว่างชั่วโมงที่ตรวจพบ",
+                "เหตุการณ์ที่พบตั้งแต่ชั่วโมงแรกของชุดข้อมูลถูกตัดออกจากสถิติระยะเวลา เพราะไม่ทราบเวลาเริ่มจริง",
                 f"จำนวนเหตุการณ์น้ำขังที่ไม่ถูกตัดเวลาเริ่มมี {len(uncensored_events)} ครั้ง (รวมทั้งหมด {len(self.events)} ครั้ง) ซึ่งไม่มากพอสำหรับการสรุปนัยสำคัญเชิงสถิติขั้นสูง จึงรายงานเป็นช่วงค่า (min/IQR/median/max) และกรณีศึกษา",
                 "เพดานการวัดความลึกของเซ็นเซอร์ถนนอยู่ที่ 20 ซม. (depth_censored = True) จึงต้องรายงานเป็น '≥ 20 ซม.' ไม่สามารถหาค่าเฉลี่ยความลึกหรือเปรียบเทียบความรุนแรงเหนือ 20 ซม. ได้",
             ],
@@ -319,7 +322,7 @@ class AnusawariAnalyzer:
         nearest_wet_exact = sum(1 for r in self.coverage if r["nearest_sensor_status_at_report"] == "wet")
         nearest_wet_pm1h = sum(1 for r in self.coverage if r["nearest_sensor_status_pm1h"] == "wet")
 
-        # Subset matching address text ("แขวงอนุสาวรีย์") for direct comparison with initial scan (128 / 527)
+        # Address-name subset of the point-in-polygon reports.
         addr_rows = [r for r in self.coverage if r.get("address_has_anusawari")]
         addr_total = len(addr_rows)
         addr_kh_wet_pm1h = sum(1 for r in addr_rows if r["khwaeng_sensor_status_pm1h"] == "wet")
@@ -351,21 +354,16 @@ class AnusawariAnalyzer:
                 "median_dist_to_sensor_m": _quantile_summary([float(r["nearest_sensor_dist_m"]) for r in d_rep])["median"],
             })
 
-        # Spatial clustering of complaints beyond 500m from any road sensor
-        # Use a ~350m grid (0.003 deg lat x 0.003 deg lon) to find top hotspots
-        GRID_DEG = 0.003
-        grid_clusters: Dict[Tuple[int, int], List[Dict[str, Any]]] = defaultdict(list)
+        grid_clusters: Dict[Tuple[float, float], List[Dict[str, Any]]] = defaultdict(list)
         for r in beyond_500m:
-            gx = int(round(r["latitude"] / GRID_DEG))
-            gy = int(round(r["longitude"] / GRID_DEG))
-            grid_clusters[(gx, gy)].append(r)
+            grid_clusters[(r["grid_latitude"], r["grid_longitude"])].append(r)
 
+        ranked = sorted(
+            ((cell, items) for cell, items in grid_clusters.items() if len(items) >= 3),
+            key=lambda pair: (-len(pair[1]), pair[0]),
+        )
         hotspots: List[Dict[str, Any]] = []
-        for idx, ((_gx, _gy), items) in enumerate(
-            sorted(grid_clusters.items(), key=lambda kv: -len(kv[1]))[:6], start=1
-        ):
-            avg_lat = round(sum(x["latitude"] for x in items) / len(items), 5)
-            avg_lon = round(sum(x["longitude"] for x in items) / len(items), 5)
+        for idx, ((avg_lat, avg_lon), items) in enumerate(ranked[:6], start=1):
             nearest_s = min(
                 self.sensors_meta.values(),
                 key=lambda s: haversine_km(avg_lat, avg_lon, float(s["lat"]), float(s["lng"])),
@@ -386,21 +384,32 @@ class AnusawariAnalyzer:
                 "nearest_existing_sensor_code": nearest_s["code"],
                 "nearest_existing_sensor_name": nearest_s["name"],
                 "distance_to_nearest_sensor_m": dist_to_s_m,
-                "area_label_th": self._describe_hotspot_corridor(avg_lat, avg_lon),
             })
+
+        pip_daily = [d["traffy_flood_reports_pip"] for d in oct14_16_daily]
+        address_daily = [d["traffy_flood_reports_address"] for d in oct14_16_daily]
+        case_wet_hours = sum(d["sensor_wet_hours"] for d in oct14_16_daily)
+        pip_counts = " / ".join(map(str, pip_daily))
+        case_description = (
+            f"14–16 ต.ค. 2569 มีรายงานน้ำท่วม {pip_counts} เรื่องตามลำดับ รวม {sum(pip_daily)} เรื่อง "
+            f"เซ็นเซอร์ในแขวงตรวจพบน้ำขังรวม {case_wet_hours} ชั่วโมง"
+        )
 
         return {
             "question": (
                 "Q2: เรื่องร้องเรียนน้ำท่วมใน Traffy Fondue ของแขวงอนุสาวรีย์ เกิดขึ้นตรงกับช่วงที่เซ็นเซอร์ถนนตรวจพบน้ำขังในสัดส่วนเท่าใด "
-                "และจุดบอด (Blind Spots > 500 ม.) กระจุกตัวอยู่ที่พิกัดใดที่ควรติดตั้งเซ็นเซอร์เพิ่ม?"
+                "และเรื่องที่อยู่นอกรัศมีอ้างอิง 500 ม. กระจุกตัวบริเวณใด?"
             ),
             "total_flood_complaints_evaluated_pip": total_pip,
+            "time_match_method": "ชั่วโมงที่แจ้งและช่องรายชั่วโมงก่อนหน้าและถัดไป",
+            "public_grid_degrees": HOTSPOT_GRID_DEG,
             "spatial_join_vs_address_comparison": {
                 **self.spatial_comparison,
                 "note": (
-                    "การจับพิกัดด้วย Point-in-Polygon (ST_Contains กับขอบเขตแขวงอนุสาวรีย์ TH100502) "
-                    f"เก็บเรื่องร้องเรียนน้ำท่วมในแขวงได้ {total_pip} เรื่อง (เพิ่มขึ้น {self.spatial_comparison.get('pip_flood_missing_address_khwaeng', 0)} เรื่อง "
-                    "ที่ข้อความที่อยู่ไม่ได้ระบุคำว่า 'แขวงอนุสาวรีย์') ส่วนการสแกนเบื้องต้นจากชื่อแขวงในที่อยู่ช่วง 29 ก.ย.–27 พ.ย. ได้ 527 เรื่อง (ตรงกับเวลา sensor เจอน้ำ ±1 ชม. 128 เรื่อง)"
+                    "การจับพิกัดด้วย Point-in-Polygon กับขอบเขตแขวงอนุสาวรีย์ TH100502 "
+                    f"เก็บเรื่องร้องเรียนน้ำท่วมในแขวงได้ {total_pip} เรื่อง (มี {total_pip - addr_total} เรื่อง "
+                    "ที่ข้อความที่อยู่ไม่ได้ระบุคำว่า 'แขวงอนุสาวรีย์') กลุ่มที่มีชื่อแขวงในที่อยู่ "
+                    "ในผลเปรียบเทียบเป็นกลุ่มย่อยของรายงานที่ผ่านการตรวจพิกัด"
                 ),
             },
             "sensor_overlap_metrics": {
@@ -428,11 +437,11 @@ class AnusawariAnalyzer:
                     "matched_complaints": addr_kh_wet_pm1h,
                     "total_complaints": addr_total,
                     "match_pct": round(addr_kh_wet_pm1h / addr_total * 100.0, 2) if addr_total else 0.0,
-                    "scan_script_reference": "128 / 527 (24.29%) from scripts/scan_popnix_districts.py address scan",
                 },
             },
             "distance_to_nearest_sensor_summary_m": {
                 "stats_m": _quantile_summary(dists_m),
+                "distance_step_m": PUBLIC_DISTANCE_STEP_M,
                 "within_500m_count": len(within_500m),
                 "within_500m_pct": round(len(within_500m) / total_pip * 100.0, 2) if total_pip else 0.0,
                 "beyond_500m_count": len(beyond_500m),
@@ -459,41 +468,21 @@ class AnusawariAnalyzer:
                 ),
             },
             "case_study_oct14_16": {
-                "description": (
-                    "กรณีศึกษา 14–16 ต.ค. 2569: ประชาชนแจ้งเรื่องน้ำท่วมในแขวงอนุสาวรีย์สูงถึง 47–51 เรื่อง/วัน "
-                    "(รวม 3 วัน 143 เรื่องตามพิกัด Point-in-Polygon หรือ 140 เรื่องตามชื่อแขวง 47/48/45) "
-                    "แต่เซ็นเซอร์บนถนนสายหลักตรวจพบน้ำขังเพียง 2 ชั่วโมงในวันที่ 15 ต.ค. (15:00–16:00 น.)"
-                ),
+                "description": case_description,
+                "total_flood_reports_pip": sum(pip_daily),
+                "total_flood_reports_address_subset": sum(address_daily),
+                "sensor_wet_hours": case_wet_hours,
                 "daily_breakdown": oct14_16_daily,
             },
             "recommended_sensor_hotspots_beyond_500m": hotspots,
             "key_findings": [
-                f"1. สัดส่วนเรื่องร้องเรียนที่ตรงกับเวลาเซ็นเซอร์เจอน้ำ (±1 ชม.): จากเรื่องน้ำท่วมในแขวงอนุสาวรีย์ทั้งหมด {total_pip} เรื่อง (Point-in-Polygon) "
-                f"มี {kh_wet_pm1h} เรื่อง ({round(kh_wet_pm1h / total_pip * 100.0, 2)}%) ที่เกิดในช่วงเวลา ±1 ชม. ที่เซ็นเซอร์ในแขวงตรวจพบน้ำขัง "
-                f"(สอดคล้องกับผลสแกนเบื้องต้นจากชื่อแขวงในที่อยู่ที่พบ 128 / 527 เรื่อง หรือ 24.29%) และหากดูเฉพาะเซ็นเซอร์ตัวที่ใกล้จุดแจ้งที่สุดตรงเวลา ±1 ชม. จะอยู่ที่ {nearest_wet_pm1h} เรื่อง ({round(nearest_wet_pm1h / total_pip * 100.0, 2)}%)",
-                f"2. ช่องว่างการครอบคลุมเชิงพื้นที่ (> 500 เมตร): เรื่องร้องเรียนน้ำท่วมถึง {len(beyond_500m)} จาก {total_pip} เรื่อง ({round(len(beyond_500m) / total_pip * 100.0, 2)}%) "
-                f"อยู่นอกรัศมี 500 เมตรจากเซ็นเซอร์ถนนทั้ง 7 จุด (ระยะห่างค่ากลาง median = {_quantile_summary(dists_m)['median']} ม., สูงสุด = {_quantile_summary(dists_m)['max']} ม.) "
-                "เพราะเซ็นเซอร์ กทม. ทั้ง 7 จุดเกาะแนวถนนพหลโยธิน แจ้งวัฒนะต้นซอย และรามอินทรา กม.1 แต่ยังขาดจุดวัดในซอยย่อยและช่วงรามอินทรา กม.2–4 (ลาดปลาเค้า)",
-                "3. กรณีศึกษา 14–16 ต.ค. 2569: มีการแจ้งปัญหาน้ำท่วมขังสูงถึง 48 / 51 / 44 เรื่องต่อวัน (ตามพิกัดในแขวง; หรือ 47 / 48 / 45 เรื่องตามชื่อแขวงในที่อยู่) "
-                "แต่เซ็นเซอร์ถนนเจอน้ำขังเพียง 2 ชั่วโมงในวันที่ 15 ต.ค. (15:00–16:00 น.) เนื่องจากจุดที่ประชาชนแจ้งส่วนใหญ่กระจุกอยู่ในซอยรามอินทรา 5–39, ชุมชนร่วมพัฒนา และแนวถนนลาดปลาเค้า ซึ่งอยู่ห่างเซ็นเซอร์หลัก 0.6–2.4 กม.",
-                f"4. พิกัดแนะนำสำหรับติดตั้งเซ็นเซอร์เพิ่ม (Top Hotspots > 500 ม.): จุดที่ 1 บริเวณ ({hotspots[0]['recommended_sensor_lat']}, {hotspots[0]['recommended_sensor_lon']}) "
-                f"{hotspots[0]['area_label_th']} ({hotspots[0]['flood_complaints_count']} เรื่อง, ห่าง {hotspots[0]['nearest_existing_sensor_code']} {hotspots[0]['distance_to_nearest_sensor_m']} ม.) "
-                f"และจุดที่ 2 บริเวณ ({hotspots[1]['recommended_sensor_lat']}, {hotspots[1]['recommended_sensor_lon']}) "
-                f"{hotspots[1]['area_label_th']} ({hotspots[1]['flood_complaints_count']} เรื่อง, ห่าง {hotspots[1]['nearest_existing_sensor_code']} {hotspots[1]['distance_to_nearest_sensor_m']} ม.)",
+                f"จากรายงานน้ำท่วมในแขวง {total_pip} เรื่อง พบ {kh_wet_pm1h} เรื่องที่ตรงกับชั่วโมงน้ำขัง "
+                f"ในชั่วโมงที่แจ้งหรือช่องข้างเคียง และตรงกับเซ็นเซอร์ใกล้สุด {nearest_wet_pm1h} เรื่อง",
+                f"มี {len(beyond_500m)} เรื่อง ที่ห่างจากเซ็นเซอร์ในแขวงตัวที่ใกล้สุดเกิน 500 เมตร",
+                case_description,
+                "พิกัดแสดงตำแหน่งกึ่งกลางของกลุ่มรายงาน",
             ],
         }
-
-    @staticmethod
-    def _describe_hotspot_corridor(lat: float, lon: float) -> str:
-        if lon >= 100.612 and lat <= 13.868:
-            return "แนวถนนรามอินทรา กม.2–3 / แยกลาดปลาเค้า (ซอยรามอินทรา 19–31)"
-        if lon >= 100.604 and lat >= 13.873:
-            return "ซอยรามอินทรา 5 (แยกชมรม–ชุมชนร่วมพัฒนา–เทพรักษ์)"
-        if lon < 100.594 and lat >= 13.880:
-            return "แนวถนนแจ้งวัฒนะ ซอย 4–6 / พหลโยธิน 57"
-        if lat <= 13.858:
-            return "แนวซอยพหลโยธิน 49/1 – บางบัว (ริมคลองบางบัว)"
-        return "ชุมชนย่อยภายในแขวงอนุสาวรีย์ (ซอยพหลโยธิน–รามอินทรา)"
 
     def generate_all_charts(self, out_dir: Path, q1: Dict[str, Any], q2: Dict[str, Any]) -> Dict[str, Path]:
         """Generate 4 publication-quality SVG charts in evidence/analysis/."""
@@ -505,13 +494,13 @@ class AnusawariAnalyzer:
             "fig4_q2_sensor_coverage_hotspots_map": out_dir / "fig4_q2_sensor_coverage_hotspots_map.svg",
         }
         charts["fig1_main_event_sep30_oct03"].write_text(
-            self._render_fig1_main_event(), encoding="utf-8"
+            self._render_fig1_main_event(q1["main_event_sep30_oct03"]["daily_breakdown"]), encoding="utf-8"
         )
         charts["fig2_q1_rain_freeboard_vs_road_depth"].write_text(
             self._render_fig2_rain_freeboard_scatter(), encoding="utf-8"
         )
         charts["fig3_q2_daily_sensor_vs_traffy_oct"].write_text(
-            self._render_fig3_oct_mismatch(), encoding="utf-8"
+            self._render_fig3_oct_mismatch(q2["case_study_oct14_16"]), encoding="utf-8"
         )
         charts["fig4_q2_sensor_coverage_hotspots_map"].write_text(
             self._render_fig4_hotspot_map(q2["recommended_sensor_hotspots_beyond_500m"]),
@@ -519,7 +508,7 @@ class AnusawariAnalyzer:
         )
         return charts
 
-    def _render_fig1_main_event(self) -> str:
+    def _render_fig1_main_event(self, daily_breakdown: List[Dict[str, Any]]) -> str:
         """Fig 1: 96-hour timeline (2026-09-30 00:00 to 2026-10-03 23:00) comparing
         Canal Freeboard (m), Hourly Rain r1h (mm), Road Max Depth (cm, ceiling >=20), and Traffy Flood Reports.
         """
@@ -536,20 +525,23 @@ class AnusawariAnalyzer:
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="100%" height="100%" font-family="sans-serif">',
             '<rect width="100%" height="100%" fill="#ffffff"/>',
             '<text x="480" y="28" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">'
-            'เหตุการณ์หลัก 30 ก.ย. – 3 ต.ค. 2569 (แขวงอนุสาวรีย์): คลองล้นตลิ่ง (30 ก.ย.–2 ต.ค.) vs น้ำท่วมจากฝน (3 ต.ค.)</text>',
+            'เหตุการณ์ 30 ก.ย. – 3 ต.ค. 2569: ฝน ระดับคลอง น้ำบนถนน และรายงาน Traffy ในแขวงอนุสาวรีย์</text>',
             '<text x="480" y="48" text-anchor="middle" font-size="11" fill="#475569">'
             'ข้อมูล: สำนักการระบายน้ำ กทม. ผ่าน POPNIX Flood (flood.pop.in.th), สสน. (ThaiWater BKK021) และ Traffy Fondue</text>',
         ]
 
         # Day separators & labels
-        for d_idx, label in enumerate(["30 ก.ย. (คลองล้น)", "1 ต.ค. (คลองล้น)", "2 ต.ค. (คลองล้น)", "3 ต.ค. (คลองไม่ล้น/ท่วมจากฝน)"]):
+        for d_idx, (label, day) in enumerate(zip(
+            ("30 ก.ย.", "1 ต.ค.", "2 ต.ค.", "3 ต.ค."), daily_breakdown
+        )):
             x0 = x_pos(d_idx * 24)
             x1 = x_pos(min((d_idx + 1) * 24, n - 1))
-            bg = "#fef2f2" if d_idx < 3 else "#eff6ff"
+            bg = "#fef2f2" if day["canal_overflow_hours"] else "#eff6ff"
             svg.append(f'<rect x="{x0}" y="65" width="{round(x1 - x0, 2)}" height="495" fill="{bg}" opacity="0.45"/>')
             svg.append(f'<line x1="{x0}" y1="65" x2="{x0}" y2="560" stroke="#cbd5e1" stroke-dasharray="4,4"/>')
             svg.append(
-                f'<text x="{round((x0 + x1) / 2, 2)}" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">{label}</text>'
+                f'<text x="{round((x0 + x1) / 2, 2)}" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">'
+                f'{label} · ถนนเจอน้ำ {day["road_wet_hours"]} ชม.</text>'
             )
 
         # Panel 1: Rain r1h (mm) [y: 95..195, scale 0..8 mm]
@@ -560,7 +552,7 @@ class AnusawariAnalyzer:
             yy = round(P1_B - (val / 7.0) * (P1_B - P1_T), 2)
             svg.append(f'<line x1="{L}" y1="{yy}" x2="{R}" y2="{yy}" stroke="#e2e8f0"/>')
             svg.append(f'<text x="{L - 6}" y="{yy + 4}" text-anchor="end" font-size="10" fill="#64748b">{val}</text>')
-        bar_w = round((R - L) / n * 0.75, 2)
+        bar_w = round((R - L) / max(n, 1) * 0.75, 2)
         for i, r in enumerate(rows):
             v = r.get("r1h_mm")
             if v is not None and v > 0:
@@ -633,7 +625,7 @@ class AnusawariAnalyzer:
 
         svg.append(
             '<text x="480" y="595" text-anchor="middle" font-size="11" fill="#334155">'
-            'หมายเหตุ: ค่า 20 ซม. คือเพดานเซ็นเซอร์ถนน (หมายถึง "≥ 20 ซม.") | วันที่ 3 ต.ค. คลองบางบัวต่ำกว่าตลิ่ง (+0.08 ม.) แต่ฝน 14.2–14.6 มม. ทำให้ถนนท่วม 12 ชม. (11:00–22:00 น.)</text>'
+            'ค่า 20 ซม. คือเพดานเซ็นเซอร์ถนน อ่านเป็น ≥ 20 ซม. · พื้นสีแดงคือวันที่คลองแตะหรือสูงกว่าตลิ่ง</text>'
         )
         svg.append("</svg>")
         return "\n".join(svg)
@@ -660,7 +652,7 @@ class AnusawariAnalyzer:
             '<text x="440" y="28" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">'
             'Q1: ความสัมพันธ์ระหว่างปริมาณฝนสะสม 3 ชม. (r3h) และระยะพ้นตลิ่งคลองบางบัว (BKK021) ต่อระดับน้ำบนถนน</text>',
             '<text x="440" y="48" text-anchor="middle" font-size="11" fill="#475569">'
-            'เฉพาะชั่วโมงที่เซ็นเซอร์ถนนปกติ 6 จุดในแขวงอนุสาวรีย์ใช้งานได้ (usable=true, แยกอุโมงค์ TN.BKA.01 ออก)</text>',
+            'เฉพาะชั่วโมงที่มีค่าฝน ระดับคลอง และข้อมูลเซ็นเซอร์ถนนที่ใช้งานได้ โดยแยกข้อมูลอุโมงค์ TN.BKA.01 ออก</text>',
             f'<rect x="{L}" y="{T}" width="{R - L}" height="{B - T}" fill="#f8fafc" stroke="#cbd5e1"/>',
         ]
 
@@ -735,16 +727,17 @@ class AnusawariAnalyzer:
         svg.append("</svg>")
         return "\n".join(svg)
 
-    def _render_fig3_oct_mismatch(self) -> str:
+    def _render_fig3_oct_mismatch(self, case_study: Dict[str, Any]) -> str:
         """Fig 3: Daily comparison across 2026-09-29 to 2026-10-31 of
         Sensor Wet Hours vs Traffy Flood Reports in Khwaeng Anusawari, highlighting Oct 14-16.
         """
         daily: Dict[str, Dict[str, int]] = defaultdict(lambda: {"wet_hours": 0, "flood_reports": 0})
         for r in self.hourly:
             if r["dt"] <= "2026-10-31":
-                if r["sensors_wet_count"] > 0:
-                    daily[r["dt"]]["wet_hours"] += 1
-                daily[r["dt"]]["flood_reports"] += r["flood_reports"]
+                daily[r["dt"]]["wet_hours"] += r["sensors_wet_count"] > 0
+        for report in self.coverage:
+            if report["report_date_bkk"] <= "2026-10-31":
+                daily[report["report_date_bkk"]]["flood_reports"] += 1
 
         days = sorted(daily.keys())
         n = len(days)
@@ -757,13 +750,14 @@ class AnusawariAnalyzer:
             '<text x="470" y="28" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">'
             'Q2: จำนวนชั่วโมงที่เซ็นเซอร์ถนนเจอน้ำ vs จำนวนเรื่องร้องเรียนน้ำท่วม Traffy รายวัน (29 ก.ย. – 31 ต.ค. 2569)</text>',
             '<text x="470" y="48" text-anchor="middle" font-size="11" fill="#475569">'
-            'เปรียบเทียบช่วงคลองล้น/ฝนตกต้น ต.ค. (เซ็นเซอร์กับ Traffy ตรงกัน) กับช่วง 14–16 ต.ค. (คนแจ้ง 44–51 เรื่อง/วัน แต่เซ็นเซอร์เจอน้ำแค่ 2 ชม.)</text>',
+            f'{escape(case_study["description"])}</text>',
             f'<rect x="{L}" y="{T}" width="{R - L}" height="{B - T}" fill="#f8fafc" stroke="#cbd5e1"/>',
         ]
 
-        MAX_VAL = 55.0
-        for v in (0, 10, 20, 30, 40, 50):
-            yy = round(B - (v / MAX_VAL) * (B - T), 2)
+        highest = max((max(day.values()) for day in daily.values()), default=0)
+        max_val = (highest // 10 + 1) * 10
+        for v in range(0, max_val, 10):
+            yy = round(B - (v / max_val) * (B - T), 2)
             svg.append(f'<line x1="{L}" y1="{yy}" x2="{R}" y2="{yy}" stroke="#e2e8f0"/>')
             svg.append(f'<text x="{L - 8}" y="{yy + 4}" text-anchor="end" font-size="10" fill="#475569">{v}</text>')
 
@@ -778,7 +772,7 @@ class AnusawariAnalyzer:
             svg.append(f'<rect x="{hx}" y="{T}" width="{hw}" height="{B - T}" fill="#fef3c7" stroke="#f59e0b" stroke-dasharray="4,3"/>')
             svg.append(
                 f'<text x="{round(hx + hw / 2, 2)}" y="{T + 18}" text-anchor="middle" font-size="11" font-weight="bold" fill="#b45309">'
-                'กรณีศึกษา Q2: 14–16 ต.ค. (แจ้ง 143 เรื่อง / เซ็นเซอร์เจอ 2 ชม.)</text>'
+                '14–16 ต.ค.</text>'
             )
 
         for i, d_str in enumerate(days):
@@ -787,12 +781,12 @@ class AnusawariAnalyzer:
             fl = daily[d_str]["flood_reports"]
 
             if wh > 0:
-                h1 = (min(wh, MAX_VAL) / MAX_VAL) * (B - T)
+                h1 = (wh / max_val) * (B - T)
                 svg.append(
                     f'<rect x="{round(cx - bar_w, 2)}" y="{round(B - h1, 2)}" width="{bar_w}" height="{round(h1, 2)}" fill="#2563eb"/>'
                 )
             if fl > 0:
-                h2 = (min(fl, MAX_VAL) / MAX_VAL) * (B - T)
+                h2 = (fl / max_val) * (B - T)
                 svg.append(
                     f'<rect x="{round(cx, 2)}" y="{round(B - h2, 2)}" width="{bar_w}" height="{round(h2, 2)}" fill="#ea580c"/>'
                 )
@@ -813,10 +807,7 @@ class AnusawariAnalyzer:
         return "\n".join(svg)
 
     def _render_fig4_hotspot_map(self, hotspots: List[Dict[str, Any]]) -> str:
-        """Fig 4: Spatial coverage map of Khwaeng Anusawari showing the polygon boundary,
-        the 7 POPNIX road sensors with 500m coverage circles, Traffy flood reports (within vs beyond 500m),
-        and the top recommended sensor locations.
-        """
+        """Map study sensors, reference radii, and grouped complaint locations."""
         W, H = 880, 580
         L, R, T, B = 70, 590, 75, 520
 
@@ -837,15 +828,13 @@ class AnusawariAnalyzer:
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="100%" height="100%" font-family="sans-serif">',
             '<rect width="100%" height="100%" fill="#ffffff"/>',
             '<text x="440" y="28" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">'
-            'Q2: แผนที่จุดติดตั้งเซ็นเซอร์ถนน 7 จุด (รัศมี 500 ม.) เทียบกับจุดแจ้งน้ำท่วม Traffy และพิกัดแนะนำในแขวงอนุสาวรีย์</text>',
+            'Q2: เซ็นเซอร์ถนนและกลุ่มรายงานน้ำท่วมที่อยู่ไกลจากเซ็นเซอร์ในแขวงอนุสาวรีย์</text>',
             '<text x="440" y="48" text-anchor="middle" font-size="11" fill="#475569">'
-            'พื้นที่สีเขียว = รัศมี 500 ม. รอบเซ็นเซอร์ปัจจุบัน | จุดสีส้ม = เรื่องร้องเรียนนอกรัศมี 500 ม. | ดาวสีแดง = จุดกระจุกตัวที่แนะนำติดเซ็นเซอร์เพิ่ม</text>',
+            'วงสีเขียวแสดงรัศมีอ้างอิง 500 ม. · จุดสีแดงแสดงกึ่งกลางกลุ่มรายงานที่อยู่นอกรัศมี</text>',
             f'<rect x="{L}" y="{T}" width="{R - L}" height="{B - T}" fill="#f8fafc" stroke="#cbd5e1"/>',
         ]
 
         # Draw Anusawari polygon
-        from src.curated.anusawari_builder import AnusawariCuratedBuilder
-        # Re-use polygons if available or draw from coverage hull
         boundaries_csv = Path(__file__).resolve().parent.parent.parent / "reference" / "khwaeng_boundaries.csv"
         if boundaries_csv.exists():
             with open(boundaries_csv, "r", encoding="utf-8") as f:
@@ -858,20 +847,14 @@ class AnusawariAnalyzer:
                                 f'<polygon points="{pts_str}" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>'
                             )
 
-        # 500m coverage circles around the 7 sensors
-        for code, s in sorted(self.sensors_meta.items()):
+        # 500 m reference radii
+        for _, s in sorted(self.sensors_meta.items()):
             sx, sy = mx(float(s["lng"])), my(float(s["lat"]))
             svg.append(
                 f'<circle cx="{sx}" cy="{sy}" r="{r_500m_px}" fill="#22c55e" fill-opacity="0.14" stroke="#16a34a" stroke-dasharray="3,3"/>'
             )
 
-        # Traffy flood complaint dots
-        for rep in self.coverage:
-            cx, cy = mx(rep["longitude"]), my(rep["latitude"])
-            color = "#ea580c" if rep["is_beyond_500m"] else "#0284c7"
-            svg.append(f'<circle cx="{cx}" cy="{cy}" r="2.6" fill="{color}" fill-opacity="0.65"/>')
-
-        # Existing 7 sensors
+        # Existing sensors
         for code, s in sorted(self.sensors_meta.items()):
             sx, sy = mx(float(s["lng"])), my(float(s["lat"]))
             svg.append(f'<rect x="{round(sx - 5, 2)}" y="{round(sy - 5, 2)}" width="10" height="10" fill="#15803d" stroke="#ffffff" stroke-width="1.5"/>')
@@ -886,7 +869,7 @@ class AnusawariAnalyzer:
             svg.append(f'<circle cx="{hx}" cy="{hy}" r="4" fill="#dc2626"/>')
             svg.append(
                 f'<text x="{round(hx + 11, 2)}" y="{round(hy + 4, 2)}" font-size="10.5" font-weight="bold" fill="#b91c1c">'
-                f'จุดแนะนำ #{hs["hotspot_rank"]} ({hs["flood_complaints_count"]} เรื่อง)</text>'
+                f'กลุ่ม #{hs["hotspot_rank"]} ({hs["flood_complaints_count"]} เรื่อง)</text>'
             )
 
         # Side panel summary
@@ -894,27 +877,19 @@ class AnusawariAnalyzer:
         svg.append(f'<rect x="{PX}" y="{PY}" width="260" height="445" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>')
         svg.append(f'<text x="{PX + 14}" y="{PY + 24}" font-size="13" font-weight="bold" fill="#0f172a">สรุปการครอบคลุมในแขวงอนุสาวรีย์</text>')
         svg.append(f'<rect x="{PX + 14}" y="{PY + 42}" width="10" height="10" fill="#15803d"/>')
-        svg.append(f'<text x="{PX + 30}" y="{PY + 51}" font-size="11" fill="#334155">เซ็นเซอร์ถนนปัจจุบัน (7 จุด)</text>')
-        svg.append(f'<circle cx="{PX + 19}" cy="{PY + 68}" r="4" fill="#0284c7"/>')
-        svg.append(f'<text x="{PX + 30}" y="{PY + 72}" font-size="11" fill="#334155">แจ้งน้ำท่วมในรัศมี ≤ 500 ม.</text>')
-        svg.append(f'<circle cx="{PX + 19}" cy="{PY + 89}" r="4" fill="#ea580c"/>')
-        svg.append(f'<text x="{PX + 30}" y="{PY + 93}" font-size="11" fill="#334155">แจ้งน้ำท่วมนอกรัศมี > 500 ม.</text>')
-        svg.append(f'<circle cx="{PX + 19}" cy="{PY + 110}" r="5" fill="#dc2626"/>')
-        svg.append(f'<text x="{PX + 30}" y="{PY + 114}" font-size="11" font-weight="bold" fill="#b91c1c">พิกัดแนะนำติดเซ็นเซอร์เพิ่ม</text>')
+        svg.append(f'<text x="{PX + 30}" y="{PY + 51}" font-size="11" fill="#334155">เซ็นเซอร์ในชุดศึกษา ({len(self.sensors_meta)} จุด)</text>')
+        svg.append(f'<circle cx="{PX + 19}" cy="{PY + 68}" r="5" fill="#dc2626"/>')
+        svg.append(f'<text x="{PX + 30}" y="{PY + 72}" font-size="11" fill="#b91c1c">พิกัดกึ่งกลางกลุ่มรายงาน</text>')
 
-        svg.append(f'<text x="{PX + 14}" y="{PY + 145}" font-size="12" font-weight="bold" fill="#0f172a">Top 4 จุดกระจุกตัว (> 500 ม.):</text>')
+        svg.append(f'<text x="{PX + 14}" y="{PY + 110}" font-size="12" font-weight="bold" fill="#0f172a">กลุ่มที่พบมากที่สุด (&gt; 500 ม.)</text>')
         for i, hs in enumerate(hotspots[:4]):
-            yy = PY + 170 + i * 66
+            yy = PY + 135 + i * 66
             svg.append(
                 f'<text x="{PX + 14}" y="{yy}" font-size="11" font-weight="bold" fill="#b91c1c">'
                 f'#{hs["hotspot_rank"]}: ({hs["recommended_sensor_lat"]}, {hs["recommended_sensor_lon"]})</text>'
             )
             svg.append(
-                f'<text x="{PX + 14}" y="{yy + 16}" font-size="10" fill="#334155">'
-                f'{hs["area_label_th"][:34]}</text>'
-            )
-            svg.append(
-                f'<text x="{PX + 14}" y="{yy + 32}" font-size="10" fill="#475569">'
+                f'<text x="{PX + 14}" y="{yy + 16}" font-size="10" fill="#475569">'
                 f'ร้องเรียน {hs["flood_complaints_count"]} เรื่อง | ห่าง {hs["nearest_existing_sensor_code"]} {hs["distance_to_nearest_sensor_m"]} ม.</text>'
             )
 

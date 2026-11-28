@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 540" width="100%" height="100%" font-family="sans-serif">
 <rect width="100%" height="100%" fill="#ffffff"/>
 <text x="440" y="28" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">Q1: ความสัมพันธ์ระหว่างปริมาณฝนสะสม 3 ชม. (r3h) และระยะพ้นตลิ่งคลองบางบัว (BKK021) ต่อระดับน้ำบนถนน</text>
-<text x="440" y="48" text-anchor="middle" font-size="11" fill="#475569">เฉพาะชั่วโมงที่เซ็นเซอร์ถนนปกติ 6 จุดในแขวงอนุสาวรีย์ใช้งานได้ (usable=true, แยกอุโมงค์ TN.BKA.01 ออก)</text>
+<text x="440" y="48" text-anchor="middle" font-size="11" fill="#475569">เฉพาะชั่วโมงที่มีค่าฝน ระดับคลอง และข้อมูลเซ็นเซอร์ถนนที่ใช้งานได้ โดยแยกข้อมูลอุโมงค์ TN.BKA.01 ออก</text>
 <rect x="90" y="75" width="560" height="395" fill="#f8fafc" stroke="#cbd5e1"/>
 <rect x="90" y="388.68" width="560" height="81.32" fill="#fee2e2" opacity="0.45"/>
 <line x1="90" y1="388.68" x2="650" y2="388.68" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="6,4"/>
@@ -806,8 +806,6 @@
 <circle cx="90.0" cy="161.2" r="2.8" fill="#94a3b8" fill-opacity="0.35" stroke="#ffffff" stroke-width="0.5"/>
 <circle cx="90.0" cy="154.23" r="2.8" fill="#94a3b8" fill-opacity="0.35" stroke="#ffffff" stroke-width="0.5"/>
 <circle cx="90.0" cy="168.17" r="2.8" fill="#94a3b8" fill-opacity="0.35" stroke="#ffffff" stroke-width="0.5"/>
-<circle cx="90.0" cy="164.46" r="2.8" fill="#94a3b8" fill-opacity="0.35" stroke="#ffffff" stroke-width="0.5"/>
-<circle cx="90.0" cy="161.67" r="2.8" fill="#94a3b8" fill-opacity="0.35" stroke="#ffffff" stroke-width="0.5"/>
 <circle cx="104.0" cy="373.34" r="4.5" fill="#f59e0b" fill-opacity="0.85" stroke="#ffffff" stroke-width="0.5"/>
 <circle cx="104.0" cy="383.56" r="4.5" fill="#f59e0b" fill-opacity="0.85" stroke="#ffffff" stroke-width="0.5"/>
 <circle cx="104.0" cy="382.17" r="4.5" fill="#f59e0b" fill-opacity="0.85" stroke="#ffffff" stroke-width="0.5"/>
@@ -919,7 +917,7 @@
 <rect x="670" y="95" width="195" height="175" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
 <text x="682" y="119" font-size="12" font-weight="bold" fill="#0f172a">ระดับน้ำสูงสุดบนถนน</text>
 <circle cx="692" cy="141" r="2.8" fill="#94a3b8"/>
-<text x="706" y="145" font-size="11" fill="#334155">ถนนแห้ง (0 ซม.) (1223 ชม.)</text>
+<text x="706" y="145" font-size="11" fill="#334155">ถนนแห้ง (0 ซม.) (1207 ชม.)</text>
 <circle cx="692" cy="171" r="4.5" fill="#f59e0b"/>
 <text x="706" y="175" font-size="11" fill="#334155">น้ำขังเล็กน้อย (1–9 ซม.) (17 ชม.)</text>
 <circle cx="692" cy="201" r="5.5" fill="#ea580c"/>

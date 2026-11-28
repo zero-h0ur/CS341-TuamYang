@@ -1,19 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 620" width="100%" height="100%" font-family="sans-serif">
 <rect width="100%" height="100%" fill="#ffffff"/>
-<text x="480" y="28" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">เหตุการณ์หลัก 30 ก.ย. – 3 ต.ค. 2569 (แขวงอนุสาวรีย์): คลองล้นตลิ่ง (30 ก.ย.–2 ต.ค.) vs น้ำท่วมจากฝน (3 ต.ค.)</text>
+<text x="480" y="28" text-anchor="middle" font-size="16" font-weight="bold" fill="#0f172a">เหตุการณ์ 30 ก.ย. – 3 ต.ค. 2569: ฝน ระดับคลอง น้ำบนถนน และรายงาน Traffy ในแขวงอนุสาวรีย์</text>
 <text x="480" y="48" text-anchor="middle" font-size="11" fill="#475569">ข้อมูล: สำนักการระบายน้ำ กทม. ผ่าน POPNIX Flood (flood.pop.in.th), สสน. (ThaiWater BKK021) และ Traffy Fondue</text>
 <rect x="85.0" y="65" width="205.89" height="495" fill="#fef2f2" opacity="0.45"/>
 <line x1="85.0" y1="65" x2="85.0" y2="560" stroke="#cbd5e1" stroke-dasharray="4,4"/>
-<text x="187.94" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">30 ก.ย. (คลองล้น)</text>
+<text x="187.94" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">30 ก.ย. · ถนนเจอน้ำ 24 ชม.</text>
 <rect x="290.89" y="65" width="205.9" height="495" fill="#fef2f2" opacity="0.45"/>
 <line x1="290.89" y1="65" x2="290.89" y2="560" stroke="#cbd5e1" stroke-dasharray="4,4"/>
-<text x="393.84" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">1 ต.ค. (คลองล้น)</text>
+<text x="393.84" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">1 ต.ค. · ถนนเจอน้ำ 24 ชม.</text>
 <rect x="496.79" y="65" width="205.89" height="495" fill="#fef2f2" opacity="0.45"/>
 <line x1="496.79" y1="65" x2="496.79" y2="560" stroke="#cbd5e1" stroke-dasharray="4,4"/>
-<text x="599.74" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">2 ต.ค. (คลองล้น)</text>
+<text x="599.74" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">2 ต.ค. · ถนนเจอน้ำ 19 ชม.</text>
 <rect x="702.68" y="65" width="197.32" height="495" fill="#eff6ff" opacity="0.45"/>
 <line x1="702.68" y1="65" x2="702.68" y2="560" stroke="#cbd5e1" stroke-dasharray="4,4"/>
-<text x="801.34" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">3 ต.ค. (คลองไม่ล้น/ท่วมจากฝน)</text>
+<text x="801.34" y="80" text-anchor="middle" font-size="12" font-weight="bold" fill="#1e293b">3 ต.ค. · ถนนเจอน้ำ 12 ชม.</text>
 <rect x="85" y="95" width="815" height="100" fill="none" stroke="#cbd5e1"/>
 <text x="75" y="110" text-anchor="end" font-size="11" font-weight="bold" fill="#0284c7">ฝน r1h (มม.)</text>
 <line x1="85" y1="195.0" x2="900" y2="195.0" stroke="#e2e8f0"/>
@@ -138,5 +138,5 @@
 <rect x="871.08" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
 <rect x="879.66" y="542.5" width="6.37" height="17.5" fill="#ea580c"/>
 <rect x="896.82" y="551.25" width="6.37" height="8.75" fill="#ea580c"/>
-<text x="480" y="595" text-anchor="middle" font-size="11" fill="#334155">หมายเหตุ: ค่า 20 ซม. คือเพดานเซ็นเซอร์ถนน (หมายถึง "≥ 20 ซม.") | วันที่ 3 ต.ค. คลองบางบัวต่ำกว่าตลิ่ง (+0.08 ม.) แต่ฝน 14.2–14.6 มม. ทำให้ถนนท่วม 12 ชม. (11:00–22:00 น.)</text>
+<text x="480" y="595" text-anchor="middle" font-size="11" fill="#334155">ค่า 20 ซม. คือเพดานเซ็นเซอร์ถนน อ่านเป็น ≥ 20 ซม. · พื้นสีแดงคือวันที่คลองแตะหรือสูงกว่าตลิ่ง</text>
 </svg>

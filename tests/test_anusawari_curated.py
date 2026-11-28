@@ -1,7 +1,7 @@
 """Unit tests for Issue #24 (Anusawari Curated Tables) and Issue #25 (Q1 & Q2 Analysis).
 
 Covers:
-- Dense hourly grid completeness (2026-09-29 15:00 to 2026-11-28 23:00 = 1,449 hours)
+- Dense hourly grid completeness (2026-09-29 15:00 to 2026-11-27 23:00 = 1,425 hours)
 - Strict data quality agreements:
   * null != 0
   * depth_cm == 20 marked as depth_censored=True and formatted as "≥ 20 ซม." (no average depth columns)
@@ -18,11 +18,14 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from src.curated.anusawari_analyzer import AnusawariAnalyzer
 from src.curated.anusawari_builder import (
     AnusawariCuratedBuilder,
+    HOTSPOT_GRID_DEG,
+    PUBLIC_DISTANCE_STEP_M,
     _format_depth_display,
 )
 
@@ -33,7 +36,7 @@ class TestAnusawariCuratedAndAnalysis(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.builder = AnusawariCuratedBuilder(base_dir=PROJECT_ROOT)
-        cls.built = cls.builder.build_all()
+        cls.built = cls.builder.build_all(prefer_trusted=False)
         cls.hourly = cls.built["anusawari_hourly"]
         cls.events = cls.built["flood_events"]
         cls.coverage = cls.built["traffy_sensor_coverage"]
@@ -60,10 +63,10 @@ class TestAnusawariCuratedAndAnalysis(unittest.TestCase):
         self.assertEqual(set(self.builder.anusawari_sensors.keys()), expected_codes)
 
     def test_anusawari_hourly_grid_completeness_and_bounds(self) -> None:
-        # 2026-09-29 15:00..23:00 (9h) + Oct (31*24=744h) + Nov 1..28 (28*24=672h) + Sep 30 (24h) = 1449 hours
-        self.assertEqual(len(self.hourly), 1449)
+        self.assertEqual(len(self.hourly), 1425)
         self.assertEqual(self.hourly[0]["ts_bkk"], "2026-09-29T15:00:00+07:00")
-        self.assertEqual(self.hourly[-1]["ts_bkk"], "2026-11-28T23:00:00+07:00")
+        self.assertEqual(self.hourly[-1]["ts_bkk"], "2026-11-27T23:00:00+07:00")
+        self.assertEqual(self.built["spatial_comparison"]["pip_total_reports"], 1473)
 
         # Every consecutive row is 1 hour apart (dense grid including hours with no events)
         epochs = [r["timestamp_epoch"] for r in self.hourly]
@@ -124,6 +127,13 @@ class TestAnusawariCuratedAndAnalysis(unittest.TestCase):
         for table in (self.hourly, self.events, self.coverage):
             for row in table:
                 self.assertTrue(forbidden_keys.isdisjoint(row.keys()))
+        private_coverage_keys = {"ticket_id", "reported_at_bkk", "timestamp_epoch", "latitude", "longitude"}
+        for row in self.coverage:
+            self.assertTrue(private_coverage_keys.isdisjoint(row))
+            self.assertLessEqual(row["report_date_bkk"], "2026-11-27")
+            for coord in (row["grid_latitude"], row["grid_longitude"]):
+                self.assertAlmostEqual(coord, round(coord / HOTSPOT_GRID_DEG) * HOTSPOT_GRID_DEG)
+            self.assertEqual(row["nearest_sensor_dist_m"] % PUBLIC_DISTANCE_STEP_M, 0)
 
     def test_q1_excludes_start_censored_from_duration_stats(self) -> None:
         ev_sum = self.q1["flood_events_summary"]
@@ -132,12 +142,18 @@ class TestAnusawariCuratedAndAnalysis(unittest.TestCase):
         self.assertEqual(ev_sum["uncensored_events_count"], 17)
         # Max uncensored duration is Event 2 (12 hours), NOT Event 1 (76 hours)
         self.assertEqual(ev_sum["uncensored_duration_hours_stats"]["max"], 12.0)
+        deep = self.q1["rain_hours_comparison_by_road_depth"]["rain_and_road_at_ceiling_ge_20cm"]
+        self.assertEqual((deep["hours_count"], deep["canal_overflow_hours"], deep["r1h_mm"]["median"]), (38, 30, 0.4))
 
     def test_q2_metrics_and_oct14_16_case_study(self) -> None:
-        self.assertGreater(self.q2["total_flood_complaints_evaluated_pip"], 500)
+        self.assertEqual(self.q2["total_flood_complaints_evaluated_pip"], 543)
+        case_study = self.q2["case_study_oct14_16"]
         oct_breakdown = {
-            d["dt"]: d for d in self.q2["case_study_oct14_16"]["daily_breakdown"]
+            d["dt"]: d for d in case_study["daily_breakdown"]
         }
+        self.assertEqual([d["traffy_flood_reports_pip"] for d in oct_breakdown.values()], [49, 52, 50])
+        self.assertEqual(case_study["total_flood_reports_pip"], 151)
+        self.assertEqual(case_study["sensor_wet_hours"], 2)
         self.assertEqual(oct_breakdown["2026-10-14"]["sensor_wet_hours"], 0)
         self.assertEqual(oct_breakdown["2026-10-15"]["sensor_wet_hours"], 2)
         self.assertEqual(oct_breakdown["2026-10-16"]["sensor_wet_hours"], 0)
@@ -148,10 +164,12 @@ class TestAnusawariCuratedAndAnalysis(unittest.TestCase):
         hotspots = self.q2["recommended_sensor_hotspots_beyond_500m"]
         self.assertGreaterEqual(len(hotspots), 4)
         for hs in hotspots:
-            self.assertGreater(hs["distance_to_nearest_sensor_m"], 500.0)
+            self.assertGreaterEqual(hs["flood_complaints_count"], 3)
+            self.assertIn(hs["nearest_existing_sensor_code"], self.builder.anusawari_sensors)
+            self.assertNotIn("area_label_th", hs)
 
     def test_idempotent_rerun_and_chart_generation(self) -> None:
-        built_again = self.builder.build_all()
+        built_again = self.builder.build_all(prefer_trusted=False)
         self.assertEqual(self.built["anusawari_hourly"], built_again["anusawari_hourly"])
         self.assertEqual(self.built["flood_events"], built_again["flood_events"])
         self.assertEqual(self.built["traffy_sensor_coverage"], built_again["traffy_sensor_coverage"])
@@ -163,7 +181,13 @@ class TestAnusawariCuratedAndAnalysis(unittest.TestCase):
                 self.assertTrue(path.exists())
                 content = path.read_text(encoding="utf-8")
                 self.assertTrue(content.startswith("<svg"))
+                ET.parse(path)
                 self.assertTrue("≥ 20 ซม." in content or "Q2:" in content)
+            self.assertIn(
+                self.q2["case_study_oct14_16"]["description"],
+                charts["fig3_q2_daily_sensor_vs_traffy_oct"].read_text(encoding="utf-8"),
+            )
+            self.assertNotIn('r="2.6"', charts["fig4_q2_sensor_coverage_hotspots_map"].read_text(encoding="utf-8"))
 
     def test_synthetic_fixture_build_and_ci_fallback(self) -> None:
         """Verify builder works on synthetic trusted/ fixtures and falls back to committed curated tables."""
@@ -177,7 +201,8 @@ class TestAnusawariCuratedAndAnalysis(unittest.TestCase):
                 output_dir=PROJECT_ROOT / "data" / "curated",
             )
             fb_res = b_fallback.build_all()
-            self.assertEqual(len(fb_res["anusawari_hourly"]), 1449)
+            self.assertEqual(fb_res["input_source"], "snapshot")
+            self.assertEqual(len(fb_res["anusawari_hourly"]), 1425)
             self.assertEqual(len(fb_res["flood_events"]), 18)
             self.assertEqual(len(fb_res["traffy_sensor_coverage"]), 543)
 

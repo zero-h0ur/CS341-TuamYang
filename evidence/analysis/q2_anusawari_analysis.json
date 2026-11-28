@@ -1,13 +1,13 @@
 {
-  "question": "Q2: เรื่องร้องเรียนน้ำท่วมใน Traffy Fondue ของแขวงอนุสาวรีย์ เกิดขึ้นตรงกับช่วงที่เซ็นเซอร์ถนนตรวจพบน้ำขังในสัดส่วนเท่าใด และจุดบอด (Blind Spots > 500 ม.) กระจุกตัวอยู่ที่พิกัดใดที่ควรติดตั้งเซ็นเซอร์เพิ่ม?",
+  "question": "Q2: เรื่องร้องเรียนน้ำท่วมใน Traffy Fondue ของแขวงอนุสาวรีย์ เกิดขึ้นตรงกับช่วงที่เซ็นเซอร์ถนนตรวจพบน้ำขังในสัดส่วนเท่าใด และเรื่องที่อยู่นอกรัศมีอ้างอิง 500 ม. กระจุกตัวบริเวณใด?",
   "total_flood_complaints_evaluated_pip": 543,
+  "time_match_method": "ชั่วโมงที่แจ้งและช่องรายชั่วโมงก่อนหน้าและถัดไป",
+  "public_grid_degrees": 0.003,
   "spatial_join_vs_address_comparison": {
-    "pip_total_reports": 1474,
+    "pip_total_reports": 1473,
     "pip_flood_reports": 543,
-    "address_total_reports": 1413,
-    "address_flood_reports": 506,
     "pip_flood_missing_address_khwaeng": 38,
-    "note": "การจับพิกัดด้วย Point-in-Polygon (ST_Contains กับขอบเขตแขวงอนุสาวรีย์ TH100502) เก็บเรื่องร้องเรียนน้ำท่วมในแขวงได้ 543 เรื่อง (เพิ่มขึ้น 38 เรื่อง ที่ข้อความที่อยู่ไม่ได้ระบุคำว่า 'แขวงอนุสาวรีย์') ส่วนการสแกนเบื้องต้นจากชื่อแขวงในที่อยู่ช่วง 29 ก.ย.–27 พ.ย. ได้ 527 เรื่อง (ตรงกับเวลา sensor เจอน้ำ ±1 ชม. 128 เรื่อง)"
+    "note": "การจับพิกัดด้วย Point-in-Polygon กับขอบเขตแขวงอนุสาวรีย์ TH100502 เก็บเรื่องร้องเรียนน้ำท่วมในแขวงได้ 543 เรื่อง (มี 38 เรื่อง ที่ข้อความที่อยู่ไม่ได้ระบุคำว่า 'แขวงอนุสาวรีย์') กลุ่มที่มีชื่อแขวงในที่อยู่ ในผลเปรียบเทียบเป็นกลุ่มย่อยของรายงานที่ผ่านการตรวจพิกัด"
   },
   "sensor_overlap_metrics": {
     "khwaeng_any_sensor_wet_pm1h": {
@@ -33,19 +33,19 @@
     "address_based_subset_pm1h": {
       "matched_complaints": 128,
       "total_complaints": 505,
-      "match_pct": 25.35,
-      "scan_script_reference": "128 / 527 (24.29%) from scripts/scan_popnix_districts.py address scan"
+      "match_pct": 25.35
     }
   },
   "distance_to_nearest_sensor_summary_m": {
     "stats_m": {
       "count": 543,
-      "min": 2.5,
-      "p25": 332.1,
-      "median": 617.8,
-      "p75": 1405.45,
-      "max": 2891.4
+      "min": 0.0,
+      "p25": 350.0,
+      "median": 600.0,
+      "p75": 1400.0,
+      "max": 2900.0
     },
+    "distance_step_m": 50,
     "within_500m_count": 220,
     "within_500m_pct": 40.52,
     "beyond_500m_count": 323,
@@ -54,7 +54,10 @@
     "beyond_500m_wet_pm1h_pct": 27.55
   },
   "case_study_oct14_16": {
-    "description": "กรณีศึกษา 14–16 ต.ค. 2569: ประชาชนแจ้งเรื่องน้ำท่วมในแขวงอนุสาวรีย์สูงถึง 47–51 เรื่อง/วัน (รวม 3 วัน 143 เรื่องตามพิกัด Point-in-Polygon หรือ 140 เรื่องตามชื่อแขวง 47/48/45) แต่เซ็นเซอร์บนถนนสายหลักตรวจพบน้ำขังเพียง 2 ชั่วโมงในวันที่ 15 ต.ค. (15:00–16:00 น.)",
+    "description": "14–16 ต.ค. 2569 มีรายงานน้ำท่วม 49 / 52 / 50 เรื่องตามลำดับ รวม 151 เรื่อง เซ็นเซอร์ในแขวงตรวจพบน้ำขังรวม 2 ชั่วโมง",
+    "total_flood_reports_pip": 151,
+    "total_flood_reports_address_subset": 140,
+    "sensor_wet_hours": 2,
     "daily_breakdown": [
       {
         "dt": "2026-10-14",
@@ -64,7 +67,7 @@
         "max_depth_display": "0 ซม.",
         "reports_when_khwaeng_sensor_wet_pm1h": 0,
         "reports_beyond_500m": 34,
-        "median_dist_to_sensor_m": 906.4
+        "median_dist_to_sensor_m": 900.0
       },
       {
         "dt": "2026-10-15",
@@ -74,7 +77,7 @@
         "max_depth_display": "≥ 20 ซม.",
         "reports_when_khwaeng_sensor_wet_pm1h": 15,
         "reports_beyond_500m": 37,
-        "median_dist_to_sensor_m": 789.5
+        "median_dist_to_sensor_m": 775.0
       },
       {
         "dt": "2026-10-16",
@@ -84,88 +87,82 @@
         "max_depth_display": "0 ซม.",
         "reports_when_khwaeng_sensor_wet_pm1h": 0,
         "reports_beyond_500m": 36,
-        "median_dist_to_sensor_m": 732.5
+        "median_dist_to_sensor_m": 725.0
       }
     ]
   },
   "recommended_sensor_hotspots_beyond_500m": [
     {
       "hotspot_rank": 1,
-      "recommended_sensor_lat": 13.86546,
-      "recommended_sensor_lon": 100.61696,
+      "recommended_sensor_lat": 13.866,
+      "recommended_sensor_lon": 100.617,
       "flood_complaints_count": 19,
       "complaints_during_oct14_16": 4,
       "complaints_when_all_sensors_dry_pm1h": 15,
       "nearest_existing_sensor_code": "FL.BKA.03",
       "nearest_existing_sensor_name": "ถ.รามอินทรา (ซ. 5)",
-      "distance_to_nearest_sensor_m": 1476.9,
-      "area_label_th": "แนวถนนรามอินทรา กม.2–3 / แยกลาดปลาเค้า (ซอยรามอินทรา 19–31)"
+      "distance_to_nearest_sensor_m": 1460.4
     },
     {
       "hotspot_rank": 2,
-      "recommended_sensor_lat": 13.86969,
-      "recommended_sensor_lon": 100.61987,
+      "recommended_sensor_lat": 13.869,
+      "recommended_sensor_lon": 100.62,
       "flood_complaints_count": 17,
       "complaints_during_oct14_16": 12,
       "complaints_when_all_sensors_dry_pm1h": 13,
       "nearest_existing_sensor_code": "FL.BKA.03",
       "nearest_existing_sensor_name": "ถ.รามอินทรา (ซ. 5)",
-      "distance_to_nearest_sensor_m": 1692.8,
-      "area_label_th": "ชุมชนย่อยภายในแขวงอนุสาวรีย์ (ซอยพหลโยธิน–รามอินทรา)"
+      "distance_to_nearest_sensor_m": 1711.3
     },
     {
       "hotspot_rank": 3,
-      "recommended_sensor_lat": 13.88084,
-      "recommended_sensor_lon": 100.60794,
+      "recommended_sensor_lat": 13.881,
+      "recommended_sensor_lon": 100.608,
       "flood_complaints_count": 10,
       "complaints_during_oct14_16": 4,
       "complaints_when_all_sensors_dry_pm1h": 6,
       "nearest_existing_sensor_code": "FL.BKA.06",
       "nearest_existing_sensor_name": "ถ.เทพรักษ์ (บิ๊กซีสะพานใหม่)",
-      "distance_to_nearest_sensor_m": 1054.5,
-      "area_label_th": "ซอยรามอินทรา 5 (แยกชมรม–ชุมชนร่วมพัฒนา–เทพรักษ์)"
+      "distance_to_nearest_sensor_m": 1037.9
     },
     {
       "hotspot_rank": 4,
-      "recommended_sensor_lat": 13.88361,
-      "recommended_sensor_lon": 100.59828,
+      "recommended_sensor_lat": 13.884,
+      "recommended_sensor_lon": 100.599,
       "flood_complaints_count": 10,
       "complaints_during_oct14_16": 5,
       "complaints_when_all_sensors_dry_pm1h": 10,
       "nearest_existing_sensor_code": "FL.BKA.02",
       "nearest_existing_sensor_name": "ถ.พหลโยธิน (ซ.พหลโยธิน 55/1)",
-      "distance_to_nearest_sensor_m": 817.5,
-      "area_label_th": "ชุมชนย่อยภายในแขวงอนุสาวรีย์ (ซอยพหลโยธิน–รามอินทรา)"
+      "distance_to_nearest_sensor_m": 878.7
     },
     {
       "hotspot_rank": 5,
-      "recommended_sensor_lat": 13.88048,
-      "recommended_sensor_lon": 100.61071,
-      "flood_complaints_count": 9,
-      "complaints_during_oct14_16": 3,
-      "complaints_when_all_sensors_dry_pm1h": 8,
-      "nearest_existing_sensor_code": "FL.BKA.06",
-      "nearest_existing_sensor_name": "ถ.เทพรักษ์ (บิ๊กซีสะพานใหม่)",
-      "distance_to_nearest_sensor_m": 1174.5,
-      "area_label_th": "ซอยรามอินทรา 5 (แยกชมรม–ชุมชนร่วมพัฒนา–เทพรักษ์)"
-    },
-    {
-      "hotspot_rank": 6,
-      "recommended_sensor_lat": 13.87188,
-      "recommended_sensor_lon": 100.61471,
+      "recommended_sensor_lat": 13.872,
+      "recommended_sensor_lon": 100.614,
       "flood_complaints_count": 9,
       "complaints_during_oct14_16": 0,
       "complaints_when_all_sensors_dry_pm1h": 8,
       "nearest_existing_sensor_code": "FL.BKA.03",
       "nearest_existing_sensor_name": "ถ.รามอินทรา (ซ. 5)",
-      "distance_to_nearest_sensor_m": 1149.0,
-      "area_label_th": "ชุมชนย่อยภายในแขวงอนุสาวรีย์ (ซอยพหลโยธิน–รามอินทรา)"
+      "distance_to_nearest_sensor_m": 1075.7
+    },
+    {
+      "hotspot_rank": 6,
+      "recommended_sensor_lat": 13.881,
+      "recommended_sensor_lon": 100.611,
+      "flood_complaints_count": 9,
+      "complaints_during_oct14_16": 3,
+      "complaints_when_all_sensors_dry_pm1h": 8,
+      "nearest_existing_sensor_code": "FL.BKA.06",
+      "nearest_existing_sensor_name": "ถ.เทพรักษ์ (บิ๊กซีสะพานใหม่)",
+      "distance_to_nearest_sensor_m": 1134.5
     }
   ],
   "key_findings": [
-    "1. สัดส่วนเรื่องร้องเรียนที่ตรงกับเวลาเซ็นเซอร์เจอน้ำ (±1 ชม.): จากเรื่องน้ำท่วมในแขวงอนุสาวรีย์ทั้งหมด 543 เรื่อง (Point-in-Polygon) มี 139 เรื่อง (25.6%) ที่เกิดในช่วงเวลา ±1 ชม. ที่เซ็นเซอร์ในแขวงตรวจพบน้ำขัง (สอดคล้องกับผลสแกนเบื้องต้นจากชื่อแขวงในที่อยู่ที่พบ 128 / 527 เรื่อง หรือ 24.29%) และหากดูเฉพาะเซ็นเซอร์ตัวที่ใกล้จุดแจ้งที่สุดตรงเวลา ±1 ชม. จะอยู่ที่ 92 เรื่อง (16.94%)",
-    "2. ช่องว่างการครอบคลุมเชิงพื้นที่ (> 500 เมตร): เรื่องร้องเรียนน้ำท่วมถึง 323 จาก 543 เรื่อง (59.48%) อยู่นอกรัศมี 500 เมตรจากเซ็นเซอร์ถนนทั้ง 7 จุด (ระยะห่างค่ากลาง median = 617.8 ม., สูงสุด = 2891.4 ม.) เพราะเซ็นเซอร์ กทม. ทั้ง 7 จุดเกาะแนวถนนพหลโยธิน แจ้งวัฒนะต้นซอย และรามอินทรา กม.1 แต่ยังขาดจุดวัดในซอยย่อยและช่วงรามอินทรา กม.2–4 (ลาดปลาเค้า)",
-    "3. กรณีศึกษา 14–16 ต.ค. 2569: มีการแจ้งปัญหาน้ำท่วมขังสูงถึง 48 / 51 / 44 เรื่องต่อวัน (ตามพิกัดในแขวง; หรือ 47 / 48 / 45 เรื่องตามชื่อแขวงในที่อยู่) แต่เซ็นเซอร์ถนนเจอน้ำขังเพียง 2 ชั่วโมงในวันที่ 15 ต.ค. (15:00–16:00 น.) เนื่องจากจุดที่ประชาชนแจ้งส่วนใหญ่กระจุกอยู่ในซอยรามอินทรา 5–39, ชุมชนร่วมพัฒนา และแนวถนนลาดปลาเค้า ซึ่งอยู่ห่างเซ็นเซอร์หลัก 0.6–2.4 กม.",
-    "4. พิกัดแนะนำสำหรับติดตั้งเซ็นเซอร์เพิ่ม (Top Hotspots > 500 ม.): จุดที่ 1 บริเวณ (13.86546, 100.61696) แนวถนนรามอินทรา กม.2–3 / แยกลาดปลาเค้า (ซอยรามอินทรา 19–31) (19 เรื่อง, ห่าง FL.BKA.03 1476.9 ม.) และจุดที่ 2 บริเวณ (13.86969, 100.61987) ชุมชนย่อยภายในแขวงอนุสาวรีย์ (ซอยพหลโยธิน–รามอินทรา) (17 เรื่อง, ห่าง FL.BKA.03 1692.8 ม.)"
+    "จากรายงานน้ำท่วมในแขวง 543 เรื่อง พบ 139 เรื่องที่ตรงกับชั่วโมงน้ำขัง ในชั่วโมงที่แจ้งหรือช่องข้างเคียง และตรงกับเซ็นเซอร์ใกล้สุด 92 เรื่อง",
+    "มี 323 เรื่อง ที่ห่างจากเซ็นเซอร์ในแขวงตัวที่ใกล้สุดเกิน 500 เมตร",
+    "14–16 ต.ค. 2569 มีรายงานน้ำท่วม 49 / 52 / 50 เรื่องตามลำดับ รวม 151 เรื่อง เซ็นเซอร์ในแขวงตรวจพบน้ำขังรวม 2 ชั่วโมง",
+    "พิกัดแสดงตำแหน่งกึ่งกลางของกลุ่มรายงาน"
   ]
 }
