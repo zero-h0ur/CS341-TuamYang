@@ -24,6 +24,38 @@ from src.curated.anusawari_builder import (  # noqa: E402
 )
 
 BKK = timezone(timedelta(hours=7))
+LIVE_DIR = ROOT / "data" / "curated_live"
+
+
+def live_start_ts_bkk() -> str:
+    """First hour after the fixed study window (the window used in the report)."""
+    end = datetime.strptime(DEFAULT_END_TS_BKK, "%Y-%m-%d %H:%M")
+    return (end + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M")
+
+
+def run_live(end_arg: str | None) -> int:
+    """Build hours after the study window into data/curated_live/ for the web monthly view.
+
+    The study snapshot in data/curated/ and the Q1/Q2 evidence in evidence/analysis/ are not touched,
+    so the numbers in the report stay reproducible.
+    """
+    builder = AnusawariCuratedBuilder(base_dir=ROOT, output_dir=LIVE_DIR)
+    has_trusted_popnix = (builder.trusted_dir / "popnix_roads").exists() and any(
+        (builder.trusted_dir / "popnix_roads").rglob("*.jsonl")
+    )
+    if not has_trusted_popnix:
+        print("  [ERROR] --live needs data/trusted/popnix_roads/ (run scripts/refresh_web_data.sh with a bucket)")
+        return 1
+    start_ts = live_start_ts_bkk()
+    end_ts = resolve_end_ts_bkk(end_arg, "auto", True)
+    print(f"  - Live window (BKK): {start_ts} .. {end_ts}")
+    if end_ts < start_ts:
+        print("  - Nothing to build: end is inside the study window")
+        return 0
+    built = builder.build_all(start_ts_bkk=start_ts, end_ts_bkk=end_ts, prefer_trusted=True)
+    saved = builder.save_tables(built)
+    print(f"  - anusawari_hourly (live): {len(built['anusawari_hourly']):,} rows -> {saved['anusawari_hourly']}")
+    return 0
 
 
 def resolve_end_ts_bkk(
@@ -64,7 +96,16 @@ def main() -> int:
         "--end", default=None,
         help="End date/time in Bangkok time (YYYY-MM-DD or 'YYYY-MM-DD HH:MM'). Defaults to yesterday 23:00 when trusted partitions exist.",
     )
+    parser.add_argument(
+        "--live", action="store_true",
+        help="Build only the hours after the study window into data/curated_live/ and skip the Q1/Q2 analysis.",
+    )
     args = parser.parse_args()
+    if args.live:
+        if args.source == "snapshot":
+            parser.error("--live reads trusted partitions; it cannot be used with --source snapshot")
+        print("=== Building live hours after the study window for Khwaeng Anusawari ===")
+        return run_live(args.end)
     print("=== Building Issue #24 Curated Tables for Khwaeng Anusawari ===")
     builder = AnusawariCuratedBuilder(base_dir=ROOT)
     has_trusted_popnix = (builder.trusted_dir / "popnix_roads").exists() and any(

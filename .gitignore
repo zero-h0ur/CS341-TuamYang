@@ -31,8 +31,8 @@ data/raw/popnix/
 data/incoming/popnix/
 data/trusted/popnix_roads/
 data/trusted/popnix_rain/
-data/trusted/thaiwater_waterlevel/
-data/trusted/thaiwater_rain/
+data/trusted/waterlevel/
+data/trusted/rain/
 data/processed/popnix_roads/
 data/processed/popnix_rain/
 data/quarantine/popnix_roads/
