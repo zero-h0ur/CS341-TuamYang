@@ -18,3 +18,7 @@ ATTRIBUTION_RAIN = (
 )
 
 POPNIX_RAIN_MIN_HOURS = 20
+
+# api_overview.php -> range.min is 2026-09-29 15:00 (BKK). Earlier dates return
+# no road frames, no rain stations and stale canal values, so they are rejected.
+POPNIX_FIRST_DATA_DATE = "2026-09-29"

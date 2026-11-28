@@ -8,12 +8,18 @@ Aligned 100% with Issue #22 / PR #31 validation contract:
   - raw/popnix/rain/dt=YYYY-MM-DD/rain_HH_<batch_id>.json
 
 Usage:
-  python -X utf8 -m src.ingest_popnix --dataset all --start 2026-09-29 --end 2026-11-28 --backend local
+  python -X utf8 -m src.ingest_popnix --dataset all --start 2026-09-29 --end 2026-11-27 --backend local
+  python -X utf8 -m src.ingest_popnix --backend local          # yesterday (Bangkok), same as the daily schedule
+
+Only closed Bangkok days are ingested unless --allow-open-day is given. A batch
+ingested before its day ended is not treated as complete, so the next run fetches
+the full day instead of skipping it.
 """
 
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 import time
@@ -31,6 +37,7 @@ from config.popnix import (
     ATTRIBUTION_ROADS,
     INCOMING_PREFIX,
     POPNIX_BASE_URL,
+    POPNIX_FIRST_DATA_DATE,
     POPNIX_RAIN_MIN_HOURS,
     RAW_RAIN_PREFIX,
     RAW_ROADS_PREFIX,
@@ -58,6 +65,22 @@ def _iter_dates(start_str: str, end_str: str) -> List[str]:
         days.append(cur.isoformat())
         cur += timedelta(days=1)
     return days
+
+
+def yesterday_bkk(now_utc: Optional[datetime] = None) -> str:
+    """Default service date: the last closed Bangkok day."""
+    now_bkk = (now_utc or datetime.now(UTC)).astimezone(BKK)
+    return (now_bkk.date() - timedelta(days=1)).isoformat()
+
+
+def check_service_date(service_date_bkk: str, now_utc: datetime, allow_open_day: bool = False) -> None:
+    """Reject days POPNIX has no data for, and days that have not ended yet."""
+    day = date.fromisoformat(service_date_bkk)
+    if day < date.fromisoformat(POPNIX_FIRST_DATA_DATE):
+        raise ValueError(f"POPNIX has no data before {POPNIX_FIRST_DATA_DATE} 15:00 (got {service_date_bkk})")
+    if not allow_open_day and day >= now_utc.astimezone(BKK).date():
+        raise ValueError(f"{service_date_bkk} has not ended in Bangkok yet; "
+                         "ingest closed days only or pass allow_open_day explicitly")
 
 
 def _make_batch_id(kind: str, service_date_bkk: str) -> str:
@@ -88,9 +111,23 @@ def _find_existing_batch(
             and doc.get("data_type") == expected_dtype
             and doc.get("service_date_bkk") == service_date_bkk
             and isinstance(doc.get("data"), list)
+            and _ingested_after_day_end(doc, service_date_bkk)
         ):
             return key
     return None
+
+
+def _ingested_after_day_end(doc: Dict[str, Any], service_date_bkk: str) -> bool:
+    """A batch fetched while its day was still open is partial and must not block a full re-fetch."""
+    try:
+        ingested = datetime.fromisoformat(str(doc.get("ingested_at_bkk")))
+    except ValueError:
+        return False
+    if ingested.tzinfo is None:
+        ingested = ingested.replace(tzinfo=BKK)
+    day_end = datetime.combine(date.fromisoformat(service_date_bkk) + timedelta(days=1),
+                               datetime.min.time(), tzinfo=BKK)
+    return ingested >= day_end
 
 
 def build_roads_envelope(
@@ -231,10 +268,12 @@ def ingest_roads_day(
     storage: StorageDriver,
     *,
     force: bool = False,
+    allow_open_day: bool = False,
     cached_snapshot: Optional[Tuple[PopnixResponse, str]] = None,
     now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Dict[str, Any]:
     """Ingest one Bangkok day of POPNIX road sensors + 10-minute frames."""
+    check_service_date(service_date_bkk, now_fn(), allow_open_day)
     if not force:
         existing = _find_existing_batch(storage, "roads", service_date_bkk)
         if existing:
@@ -304,9 +343,11 @@ def ingest_rain_day(
     storage: StorageDriver,
     *,
     force: bool = False,
+    allow_open_day: bool = False,
     now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Dict[str, Any]:
     """Ingest one Bangkok day of POPNIX hourly rain snapshots (up to 24 requests)."""
+    check_service_date(service_date_bkk, now_fn(), allow_open_day)
     if not force:
         existing = _find_existing_batch(storage, "rain", service_date_bkk)
         if existing:
@@ -401,10 +442,14 @@ def run_backfill(
     client: PopnixClient,
     storage: StorageDriver,
     force: bool = False,
+    allow_open_day: bool = False,
     now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> Dict[str, Any]:
     """Run idempotent daily backfill over [start_date, end_date] inclusive."""
     days = _iter_dates(start_date, end_date)
+    now = now_fn()
+    for d in days:  # fail before any API call if the window is invalid
+        check_service_date(d, now, allow_open_day)
     results: List[Dict[str, Any]] = []
 
     cached_snapshot: Optional[Tuple[PopnixResponse, str]] = None
@@ -422,7 +467,7 @@ def run_backfill(
         for d in days:
             try:
                 res = ingest_roads_day(
-                    d, client, storage, force=force,
+                    d, client, storage, force=force, allow_open_day=allow_open_day,
                     cached_snapshot=cached_snapshot, now_fn=now_fn,
                 )
             except PopnixAPIError as exc:
@@ -433,7 +478,8 @@ def run_backfill(
     if dataset in ("rain", "all"):
         for d in days:
             try:
-                res = ingest_rain_day(d, client, storage, force=force, now_fn=now_fn)
+                res = ingest_rain_day(d, client, storage, force=force,
+                                      allow_open_day=allow_open_day, now_fn=now_fn)
             except PopnixAPIError as exc:
                 logger.error("[FAILED] popnix_rain %s: %s", d, exc)
                 res = {"status": "FAILED", "dataset": "popnix_rain", "service_date_bkk": d, "error": str(exc)}
@@ -457,6 +503,8 @@ def main() -> int:
     parser.add_argument("--end", help="Backfill end date (YYYY-MM-DD)")
     parser.add_argument("--backend", choices=["local", "s3"], default=None)
     parser.add_argument("--force", action="store_true", help="Re-fetch even if a batch exists for the day")
+    parser.add_argument("--allow-open-day", action="store_true",
+                        help="Allow today's Bangkok date (partial day; the next run re-fetches it)")
     args = parser.parse_args()
 
     if args.date:
@@ -464,24 +512,63 @@ def main() -> int:
     elif args.start and args.end:
         start_d, end_d = args.start, args.end
     else:
-        today_bkk = datetime.now(BKK).date().isoformat()
-        start_d = end_d = today_bkk
+        start_d = end_d = yesterday_bkk()
 
     storage = get_storage(args.backend)
     client = PopnixClient()
-    summary = run_backfill(
-        dataset=args.dataset,
-        start_date=start_d,
-        end_date=end_d,
-        client=client,
-        storage=storage,
-        force=args.force,
-    )
+    try:
+        summary = run_backfill(
+            dataset=args.dataset,
+            start_date=start_d,
+            end_date=end_d,
+            client=client,
+            storage=storage,
+            force=args.force,
+            allow_open_day=args.allow_open_day,
+        )
+    except ValueError as exc:
+        print(f"[POPNIX] {exc}")
+        return 2
     print(
         f"[POPNIX] dataset={args.dataset} window={start_d}..{end_d} "
         f"success={summary['success']} skipped={summary['skipped']} failed={summary['failed']}"
     )
     return 0 if summary["failed"] == 0 else 1
+
+
+def lambda_handler(event=None, context=None):
+    """Scheduled run ingests yesterday (Bangkok). Backfill: {"date": "YYYY-MM-DD"} or
+    {"start": ..., "end": ...}; optional "dataset" (roads | rain | all) and "force"."""
+    event = event or {}
+    if not isinstance(event, dict):
+        raise ValueError("Event must be a JSON object")
+    for option in ("force", "allow_open_day"):
+        if option in event and type(event[option]) is not bool:
+            raise ValueError(f"{option} must be a JSON boolean")
+    dataset = event.get("dataset", "all")
+    if dataset not in ("roads", "rain", "all"):
+        raise ValueError("dataset must be roads, rain or all")
+    start_d = event.get("start") or event.get("date") or yesterday_bkk()
+    end_d = event.get("end") or event.get("date") or start_d
+    backend = event.get("storage_backend") or ("s3" if os.getenv("AWS_LAMBDA_FUNCTION_NAME") else None)
+    summary = run_backfill(
+        dataset=dataset,
+        start_date=start_d,
+        end_date=end_d,
+        client=PopnixClient(),
+        storage=get_storage(backend),
+        force=event.get("force", False),
+        allow_open_day=event.get("allow_open_day", False),
+    )
+    summary["window"] = f"{start_d}..{end_d}"
+    if summary["failed"]:
+        raise RuntimeError(f"POPNIX ingestion failed for {summary['failed']} batch(es): "
+                           + "; ".join(f"{r['dataset']} {r['service_date_bkk']}: {r.get('error')}"
+                                       for r in summary["results"] if r["status"] == "FAILED"))
+    out = {k: v for k, v in summary.items() if k != "results"}
+    out["batches"] = [{k: r.get(k) for k in ("dataset", "service_date_bkk", "status", "batch_id", "record_count")}
+                      for r in summary["results"]]
+    return out
 
 
 if __name__ == "__main__":
