@@ -6,6 +6,7 @@ Works on a COPY of data/incoming/ so the committed data/ tree is never modified.
     python -X utf8 scripts/run_pipeline_local.py                       # all committed incoming batches
     python -X utf8 scripts/run_pipeline_local.py --inject-pr7-defect   # + one batch with the PR #7 bank bug
     python -X utf8 scripts/run_pipeline_local.py --evidence evidence/orchestration
+    python -X utf8 scripts/run_pipeline_local.py --popnix-from tests/fixtures/popnix   # + POPNIX envelopes
 
 --evidence copies the resulting reports/markers/quarantine files into that folder.
 """
@@ -31,6 +32,8 @@ def main() -> int:
     ap.add_argument("--work-dir", default=None, help="where to run (default: temp dir)")
     ap.add_argument("--inject-pr7-defect", action="store_true",
                     help="add a copy of a real waterlevel batch with min_bank set to ground_level (the PR #7 bug)")
+    ap.add_argument("--popnix-from", default=None,
+                    help="folder of POPNIX envelopes (any file name) to place under incoming/popnix/")
     ap.add_argument("--evidence", default=None, help="copy outputs here")
     args = ap.parse_args()
 
@@ -40,6 +43,16 @@ def main() -> int:
     traffy_ck = Path(args.data_dir) / "checkpoints" / "traffy"
     if traffy_ck.exists():
         shutil.copytree(traffy_ck, work / "checkpoints" / "traffy", dirs_exist_ok=True)
+
+    if args.popnix_from:
+        for path in sorted(Path(args.popnix_from).rglob("*.json")):
+            env = json.loads(path.read_text(encoding="utf-8"))
+            kind = {"popnix_roads": "roads", "popnix_rain": "rain"}.get(env.get("data_type"))
+            if kind is None:
+                continue
+            dest = work / f"incoming/popnix/dt={env['service_date_bkk']}/popnix_{kind}_{env['batch_id']}.json"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(json.dumps(env, ensure_ascii=False), encoding="utf-8")
 
     keys = sorted(p.relative_to(work).as_posix() for p in (work / "incoming").rglob("*.json"))
     if args.inject_pr7_defect:

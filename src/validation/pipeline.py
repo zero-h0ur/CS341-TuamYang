@@ -17,6 +17,12 @@ Zones (same keys locally under data/ and in S3):
     trusted/{dataset}/dt=YYYY-MM-DD/<batch>.jsonl          validated rows
     processed/{dataset}/dt=YYYY-MM-DD/<batch_id>/          report + _SUCCESS.json / _QUARANTINED.json
 
+POPNIX (issue #22): one roads batch and one rain batch per Bangkok day.
+    trusted/popnix_roads/dt=D/popnix_roads_D.jsonl   1 row = sensor x 10 min (00:00 .. 23:50)
+    trusted/popnix_rain/dt=D/popnix_rain_D.jsonl     1 row = station x hour
+Like Traffy, each day has one canonical trusted file, so a re-run of the backfill
+replaces the day instead of adding a second copy.
+
 Curated tables (khwaeng x hour, Athena SQL) belong to issue #2 and read trusted/.
 """
 
@@ -26,7 +32,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -34,13 +40,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from config.config import RAIN_STATIONS_FILE, S3_BUCKET_NAME, STORAGE_BACKEND, WATER_STATIONS_FILE
 from src.storage import LocalStorageDriver, S3StorageDriver, StorageDriver
-from src.validation.rules import BKK, FAIL, VALIDATOR_VERSION, validate_envelope
+from src.validation.rules import (BKK, FAIL, POPNIX_DEPTH_CEILING_CM, POPNIX_FRAME_STEP_S,
+                                  VALIDATOR_VERSION, validate_envelope)
 
 THAIWATER_KEY = re.compile(
     r"^incoming/thaiwater/dt=(?P<dt>\d{4}-\d{2}-\d{2})/hour=(?P<hour>\d{2})/"
     r"(?P<dataset>waterlevel|rain)_(?P<batch_id>tw-[a-z]{2}-\d{8}-\d{6}-[0-9a-f]+)\.json$")
 TRAFFY_KEY = re.compile(
     r"^incoming/traffy/dt=(?P<dt>\d{4}-\d{2}-\d{2})/traffy_(?P=dt)\.json$")
+POPNIX_KEY = re.compile(
+    r"^incoming/popnix/dt=(?P<dt>\d{4}-\d{2}-\d{2})/"
+    r"popnix_(?P<kind>roads|rain)_(?P<batch_id>pn-r[oa]-\d{8}-[0-9a-f]+)\.json$")
+
+# Flags that mean a reading must not count as water / rain.
+POPNIX_ROAD_EXCLUDE = {"STUCK_DAY", "LOW_VARIANCE_ALLDAY", "OUT_OF_SERVICE", "BAD_COORDINATES"}
+POPNIX_RAIN_EXCLUDE = {"DUPLICATE_SITE", "STALE_RAIN", "FUTURE_READING", "BAD_COORDINATES"}
 
 
 class BatchNotReady(Exception):
@@ -98,9 +112,9 @@ def _base(batch: Dict[str, Any]) -> str:
 
 
 def _trusted_key(batch: Dict[str, Any]) -> str:
-    if batch["dataset"] == "traffy":
+    if batch["dataset"] in ("traffy", "popnix_roads", "popnix_rain"):
         # one canonical file per Bangkok day: a refresh replaces it, Athena never double counts
-        return f"trusted/traffy/dt={batch['dt']}/traffy_{batch['dt']}.jsonl"
+        return f"trusted/{batch['dataset']}/dt={batch['dt']}/{batch['dataset']}_{batch['dt']}.jsonl"
     return f"trusted/{batch['dataset']}/dt={batch['dt']}/{batch['batch_id']}.jsonl"
 
 
@@ -127,7 +141,11 @@ def check_batch(event: Dict[str, Any], storage: StorageDriver) -> Dict[str, Any]
 
     m = THAIWATER_KEY.match(key)
     t = TRAFFY_KEY.match(key)
-    if m:
+    p = POPNIX_KEY.match(key)
+    if p:
+        batch.update(source="popnix", dataset=f"popnix_{p['kind']}", dt=p["dt"], hour=None,
+                     batch_id=p["batch_id"])
+    elif m:
         batch.update(source="thaiwater", dataset=m["dataset"], dt=m["dt"], hour=m["hour"],
                      batch_id=m["batch_id"])
     elif t:
@@ -218,6 +236,48 @@ def _rows(envelope: Dict[str, Any], report: Dict[str, Any]) -> List[Dict[str, An
         for r in envelope["data"]:
             rows.append({**r, "date_bkk": envelope["date_bkk"],
                          "is_provisional": envelope.get("is_provisional", False), **meta})
+    elif dtype == "popnix_roads":
+        rows = _popnix_road_rows(envelope, flags, meta)
+    elif dtype == "popnix_rain":
+        rows = _popnix_rain_rows(envelope, flags, meta)
+    return rows
+
+
+def _popnix_road_rows(envelope: Dict[str, Any], flags: Dict[str, List[str]],
+                      meta: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Sensor x 10 min. Slot 0 (23:50 of the previous day) is dropped: that day's batch owns it.
+    Sensor names and coordinates are not repeated here; join reference/popnix_sensor_khwaeng.csv (#23)."""
+    day = datetime.strptime(envelope["service_date_bkk"], "%Y-%m-%d").replace(tzinfo=BKK)
+    rows: List[Dict[str, Any]] = []
+    for r in envelope["data"]:
+        values = r.get("values")
+        if not isinstance(values, list):
+            continue  # NO_FRAMES: nothing measured, recorded in the validation report
+        f = flags.get(str(r["code"]), [])
+        usable = not (set(f) & POPNIX_ROAD_EXCLUDE)
+        for slot, depth in enumerate(values[1:]):
+            t = day + timedelta(seconds=slot * POPNIX_FRAME_STEP_S)
+            rows.append({
+                "code": r["code"], "ts_bkk": t.isoformat(), "timestamp_epoch": int(t.timestamp()),
+                "depth_cm": depth,
+                "depth_censored": depth is not None and depth >= POPNIX_DEPTH_CEILING_CM,
+                "usable": usable, "validation_flags": f, **meta})
+    return rows
+
+
+def _popnix_rain_rows(envelope: Dict[str, Any], flags: Dict[str, List[str]],
+                      meta: Dict[str, Any]) -> List[Dict[str, Any]]:
+    rows: List[Dict[str, Any]] = []
+    for r in envelope["data"]:
+        t = datetime.strptime(r["at_bkk"], "%Y-%m-%d %H:%M").replace(tzinfo=BKK)
+        f = flags.get(f"{r['code']}@{r['at_bkk']}", [])
+        rows.append({
+            "code": r["code"], "name": r.get("name"), "agency": r.get("agency"),
+            "district": r.get("district"), "lat": r.get("lat"), "lng": r.get("lng"),
+            "ts_bkk": t.isoformat(), "timestamp_epoch": int(t.timestamp()),
+            "measured_at": r.get("measured_at"), "r1h": r.get("r1h"), "r3h": r.get("r3h"),
+            "r24h": r.get("r24h"), "online": r.get("online"),
+            "usable": not (set(f) & POPNIX_RAIN_EXCLUDE), "validation_flags": f, **meta})
     return rows
 
 

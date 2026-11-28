@@ -19,7 +19,7 @@ TransformBatch ──► PublishBatch ──► VerifyBatch ──► Published
 | CheckBatch | อ่าน S3 key หา dataset / dt / batch_id; ถ้ามี `_SUCCESS.json` หรือ `_QUARANTINED.json` แล้ว → ข้าม (idempotent). Traffy: รอ manifest จน status ไม่ใช่ RUNNING (retry 6 ครั้ง) | – |
 | ValidateBatch | รันกติกาใน `src/validation/rules.py` ได้ PASS / WARN / FAIL | `processed/<dataset>/dt=<d>/<batch_id>/validation_report.json` |
 | QuarantineBatch | FAIL เท่านั้น: copy ไฟล์ต้นฉบับ + report | `quarantine/<dataset>/dt=<d>/`, `_QUARANTINED.json` |
-| TransformBatch | แปลง envelope เป็น JSON Lines (1 แถว/บรรทัด) ให้ Athena อ่าน | `trusted/<dataset>/dt=<d>/<batch_id>.jsonl` (Traffy: 1 ไฟล์/วัน แทนที่ของเดิม) |
+| TransformBatch | แปลง envelope เป็น JSON Lines (1 แถว/บรรทัด) ให้ Athena อ่าน | `trusted/<dataset>/dt=<d>/<batch_id>.jsonl` (Traffy, POPNIX: 1 ไฟล์/วัน แทนที่ของเดิม) |
 | PublishBatch | เขียน marker พร้อมจำนวนแถวและ warning | `processed/<dataset>/dt=<d>/<batch_id>/_SUCCESS.json` |
 | VerifyBatch | อ่านกลับ: จำนวนแถวใน trusted = row_count ใน marker และ batch_id ตรง | – |
 
@@ -81,10 +81,74 @@ Curated อ่านรายงาน Traffy ได้ครบ 1,650 ราย
 หากรอบก่อนล้มในขั้น Verify ให้ใช้ directory ใหม่เช่นกัน เนื่องจาก directory เดิมอาจมี
 `_SUCCESS.json` จากขั้น Publish ก่อนถึง Verify ทำให้รันซ้ำแล้วข้าม batch นั้น
 
+## POPNIX: sensor น้ำบนถนนและฝนรายชั่วโมง (Issue #22)
+
+ข้อมูล: สำนักการระบายน้ำ กรุงเทพมหานคร ผ่าน POPNIX Flood (flood.pop.in.th) และ สสน. สำหรับข้อมูลฝนบางสถานี
+ไม่ใช่ประกาศเตือนภัยทางการ
+
+ingest (#21) เขียน 2 batch ต่อวันตามเวลาไทย ใช้ envelope มาตรฐานเดียวกับ ThaiWater/Traffy
+
+| dataset | ไฟล์ใน incoming/ | trusted/ (1 ไฟล์ต่อวัน รันซ้ำแล้วแทนที่) | 1 แถว = |
+|---|---|---|---|
+| `popnix_roads` | `incoming/popnix/dt=D/popnix_roads_<batch_id>.json` | `trusted/popnix_roads/dt=D/popnix_roads_D.jsonl` | sensor x 10 นาที (00:00–23:50) |
+| `popnix_rain` | `incoming/popnix/dt=D/popnix_rain_<batch_id>.json` | `trusted/popnix_rain/dt=D/popnix_rain_D.jsonl` | สถานี x ชั่วโมง |
+
+เกณฑ์ทั้งหมดตั้งจากการสแกนข้อมูลจริง 29 ก.ย. – 27 พ.ย. 2569 (`scripts/scan_popnix_districts.py`)
+POPNIX เก็บย้อนหลังได้ตั้งแต่ `2026-09-29 15:00` เท่านั้น (`api_overview.php` → `range.min`) ก่อนหน้านั้น frames ว่าง
+
+### กติกา sensor ถนน
+
+| กติกา / flag | เงื่อนไข | ระดับ | ผลใน trusted |
+|---|---|---|---|
+| `frames_step`, `frames_length`, `frames_start` | ทุก 600 วินาที, 145 ช่อง, ช่องแรก 23:50 ของวันก่อน | FAIL | – |
+| `values_length`, `depth_non_negative` | 145 ค่าต่อ sensor, ค่า >= 0 หรือ null | FAIL | – |
+| `NO_FRAMES` | sensor อยู่ในรายการแต่ไม่มี frames (TN.BKA.01 มี 33 จาก 60 วัน) | WARN ถ้าเกิน 20% ของ sensor | ไม่มีแถว |
+| `MOSTLY_NULL` | null เกินครึ่งวัน | WARN | null คงเป็น null ไม่แปลงเป็น 0 |
+| `STUCK_DAY` | ค่าเดียวกันทั้งวันและต่ำกว่า 20 ซม. (FL.WTL.08 ค้างที่ 5 ซม. 5 วัน, FL.PWT.04 ค้างที่ 10 ซม. 6 วัน) | WARN | `usable = false` |
+| `LOW_VARIANCE_ALLDAY` | มีค่าทั้งวันแต่แกว่งไม่เกิน 1 ซม. (FL.SLG.01 อ่านราว 7.4 ซม. 13 วัน) | WARN | `usable = false` |
+| `PLATEAU_AT_CEILING` | 20 ซม. ทั้งวัน (7 sensor ในลาดกระบัง มีนบุรี ประเวศ สวนหลวง และบางเขน ช่วง 30 ก.ย. – 7 ต.ค.) | WARN | เก็บไว้ เป็นน้ำลึกอย่างน้อย 20 ซม. |
+| `DEPTH_CENSORED` | มีค่า 20 ซม. ในวันนั้น | flag | `depth_censored = true` ห้ามใช้หาค่าเฉลี่ยความลึก |
+| `depth_within_ceiling` | ค่าเกิน 20 ซม. (ยังไม่เคยพบ ถ้าพบแปลว่าต้นทางเปลี่ยนสเกล) | WARN | – |
+| `OUT_OF_SERVICE` | `level = off` หรือมี `msg_fail` ใน snapshot | WARN | `usable = false` |
+| `snapshot_matches_day` | snapshot รายการ sensor ไม่ได้ดึงภายใน 36 ชม. หลังจบวัน (กรณี backfill) | WARN | ไม่ใช้ `level`/`msg_fail` ของ snapshot กับวันนั้น |
+
+ทำไม 20 ซม. ทั้งวันไม่ถือเป็น sensor ค้าง: ค่าสูงสุดที่พบใน 60 วันคือ 20 พอดีทุก sensor และจำนวน sensor ที่อ่าน 20 ทั้งวันลดจาก 10 ตัวเหลือ 0 ภายใน 9 วัน และเกิดเฉพาะเขตที่น้ำท่วมจริงช่วงนั้น ซึ่งตรงกับลักษณะน้ำค่อยๆ ลด ไม่ใช่อุปกรณ์เสีย
+
+### กติกาฝน
+
+| กติกา / flag | เงื่อนไข | ระดับ | ผลใน trusted |
+|---|---|---|---|
+| `hours_covered` | ได้อย่างน้อย 20 จาก 24 ชั่วโมง | FAIL | – |
+| `unique_station_hour`, `rain_non_negative`, `hour_inside_day` | ไม่ซ้ำ, ค่า >= 0 หรือ null, ชั่วโมงอยู่ในวันนั้น | FAIL | – |
+| `DUPLICATE_SITE` | ชื่อและพิกัดเดียวกันแต่ 2 รหัส (สนน กทม. กับ กทม. เช่น `528793` กับ `bma:RF.BKA.02` พบ 125 คู่ในข้อมูลปลาย พ.ย.) เก็บตัวที่ `measured_at` ใหม่กว่า | WARN | ตัวที่ซ้ำ `usable = false` |
+| `STALE_RAIN` | `measured_at` เก่ากว่าชั่วโมงที่ขอเกิน 3 ชม. | WARN | `usable = false` |
+| `FUTURE_READING` | `measured_at` ช้ากว่าชั่วโมงที่ขอเกิน 15 นาที (นาฬิกาสถานีผิด) WARN ไม่ใช่ FAIL เพื่อไม่ให้สถานีเดียวทำให้ทั้งวันโดน quarantine | WARN | `usable = false` |
+| `ONLINE_NO_VALUE` | `online = true` แต่ `r1h` เป็น null | WARN | null คงเป็น null |
+| `INCONSISTENT_ACCUMULATION` | `r1h > r3h` หรือ `r3h > r24h` เกิน 0.5 มม. | WARN | flag |
+
+flag ของฝนผูกกับ `<code>@<ชั่วโมง>` เพราะ 1 batch มี 24 ชั่วโมง สถานีหนึ่งอาจซ้ำหรือค่าเก่าเฉพาะบางชั่วโมง
+
+### ตัวอย่างผล (fixtures ตัดจากข้อมูลจริง)
+
+```bash
+python -X utf8 scripts/run_pipeline_local.py --popnix-from tests/fixtures/popnix
+```
+
+| batch | ผล | แถวใน trusted | สิ่งที่จับได้ |
+|---|---|---|---|
+| roads 2026-10-03 (11 sensor) | WARN | 1,296 (9 sensor x 144) | FL.WTL.08 ค้าง, FL.SLG.01 ค่าเพี้ยน, FL.LKB.10 20 ซม. ทั้งวัน, TN.BKA.01 และ FL.BKP.02 ไม่มี frames |
+| rain 2026-10-01 14:00 (10 สถานี) | WARN | 10 | 575572 ค่าเก่า 6 ชม., 2072 และ 3711 ออนไลน์แต่ไม่มีค่า |
+| rain 2026-11-28 16:00 (7 สถานี) | WARN | 7 | สถานีซ้ำ 2 คู่, 1129393 ออฟไลน์ ค่าล่าสุด 13 พ.ย. |
+
+รันซ้ำทุก batch ได้ `Skipped` (มี `_SUCCESS.json` แล้ว)
+
+ชื่อและพิกัด sensor ถนนไม่ได้ซ้ำในทุกแถวของ trusted ให้ join กับ `reference/popnix_sensor_khwaeng.csv` (#23)
+
 ## ทดสอบ
 
 ```bash
 python -X utf8 -m unittest tests.test_validation -v     # 48 tests, ไม่ต้องใช้ AWS
+python -X utf8 -m unittest tests.test_validation_popnix -v   # 42 tests POPNIX (#22)
 python -X utf8 -m unittest discover -s tests             # ทั้ง repo
 ```
 
