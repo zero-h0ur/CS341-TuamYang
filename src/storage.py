@@ -20,6 +20,12 @@ class StorageDriver(ABC):
         pass
 
     @abstractmethod
+    def save_raw_bytes(self, key: str, raw_bytes: bytes, overwrite: bool = True,
+                       content_type: str = "application/json; charset=utf-8") -> str:
+        """Saves raw unmodified bytes to the specified storage key/path."""
+        pass
+
+    @abstractmethod
     def load_json(self, key: str) -> Dict[str, Any]:
         """Loads and parses JSON payload from the specified key/path."""
         pass
@@ -54,6 +60,16 @@ class LocalStorageDriver(StorageDriver):
         file_path.parent.mkdir(parents=True, exist_ok=True)
         with open(file_path, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
+        return str(file_path)
+
+    def save_raw_bytes(self, key: str, raw_bytes: bytes, overwrite: bool = True,
+                       content_type: str = "application/json; charset=utf-8") -> str:
+        file_path = self._resolve_path(key)
+        if file_path.exists() and not overwrite:
+            return str(file_path)
+
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.write_bytes(raw_bytes)
         return str(file_path)
 
     def load_json(self, key: str) -> Dict[str, Any]:
@@ -103,6 +119,20 @@ class S3StorageDriver(StorageDriver):
             Key=s3_key,
             Body=body,
             ContentType="application/json; charset=utf-8"
+        )
+        return f"s3://{self.bucket_name}/{s3_key}"
+
+    def save_raw_bytes(self, key: str, raw_bytes: bytes, overwrite: bool = True,
+                       content_type: str = "application/json; charset=utf-8") -> str:
+        s3_key = key.replace("\\", "/").lstrip("/")
+        if not overwrite and self.exists(s3_key):
+            return f"s3://{self.bucket_name}/{s3_key}"
+
+        self.s3_client.put_object(
+            Bucket=self.bucket_name,
+            Key=s3_key,
+            Body=raw_bytes,
+            ContentType=content_type,
         )
         return f"s3://{self.bucket_name}/{s3_key}"
 
