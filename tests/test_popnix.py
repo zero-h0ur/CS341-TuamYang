@@ -17,7 +17,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlparse
 
 from config.popnix import ATTRIBUTION_RAIN, ATTRIBUTION_ROADS
-from src.ingest_popnix import ingest_rain_day, ingest_roads_day, run_backfill
+from src.ingest_popnix import (ingest_rain_day, ingest_roads_day, lambda_handler,
+                               run_backfill, yesterday_bkk)
 from src.popnix_client import PopnixAPIError, PopnixClient
 from src.storage import LocalStorageDriver
 
@@ -217,7 +218,8 @@ class TestPopnixIngestion(unittest.TestCase):
         client = self._make_client()
         # 2026-11-28 16:30 BKK == 2026-11-28 09:30 UTC -> hours 00:00..16:00 (17 hours)
         fixed_now = datetime(2026, 11, 28, 9, 30, 0, tzinfo=UTC)
-        res = ingest_rain_day("2026-11-28", client, self.storage, now_fn=lambda: fixed_now)
+        res = ingest_rain_day("2026-11-28", client, self.storage, allow_open_day=True,
+                              now_fn=lambda: fixed_now)
         self.assertEqual(res["status"], "SUCCESS")
         env = self.storage.load_json(res["incoming_key"])
         self.assertEqual(len(env["hours_requested"]), 17)
@@ -262,6 +264,61 @@ class TestPopnixIngestion(unittest.TestCase):
         )
         self.assertEqual(run3["success"], 1)
         self.assertEqual(len(self.request_urls), 2)
+
+    # --- service dates: closed days only, nothing before POPNIX has data ---
+
+    def test_open_day_is_rejected_by_default(self):
+        client = self._make_client()
+        now = datetime(2026, 11, 28, 9, 30, 0, tzinfo=UTC)  # 16:30 in Bangkok
+        with self.assertRaises(ValueError):
+            ingest_rain_day("2026-11-28", client, self.storage, now_fn=lambda: now)
+        self.assertEqual(self.request_urls, [])
+
+    def test_backfill_before_first_data_date_fails_before_any_request(self):
+        client = self._make_client()
+        now = datetime(2026, 11, 28, 9, 30, 0, tzinfo=UTC)
+        with self.assertRaises(ValueError):
+            run_backfill(dataset="all", start_date="2026-09-24", end_date="2026-10-01",
+                         client=client, storage=self.storage, now_fn=lambda: now)
+        self.assertEqual(self.request_urls, [])
+
+    def test_partial_day_is_fetched_again_after_the_day_ends(self):
+        client = self._make_client()
+        during = datetime(2026, 11, 28, 9, 30, 0, tzinfo=UTC)
+        first = ingest_roads_day("2026-11-28", client, self.storage, allow_open_day=True,
+                                 now_fn=lambda: during)
+        self.assertEqual(first["status"], "SUCCESS")
+        after = datetime(2026, 11, 28, 18, 0, 0, tzinfo=UTC)  # 01:00 on 29 Nov in Bangkok
+        again = run_backfill(dataset="roads", start_date="2026-11-28", end_date="2026-11-28",
+                             client=client, storage=self.storage, now_fn=lambda: after)
+        self.assertEqual(again["success"], 1)
+        self.assertEqual(again["skipped"], 0)
+        third = run_backfill(dataset="roads", start_date="2026-11-28", end_date="2026-11-28",
+                             client=client, storage=self.storage, now_fn=lambda: after)
+        self.assertEqual(third["skipped"], 1)
+
+    def test_default_date_is_yesterday_in_bangkok(self):
+        self.assertEqual(yesterday_bkk(datetime(2026, 11, 28, 18, 0, 0, tzinfo=UTC)), "2026-11-28")
+        self.assertEqual(yesterday_bkk(datetime(2026, 11, 28, 9, 0, 0, tzinfo=UTC)), "2026-11-27")
+
+    def test_lambda_handler_defaults_to_yesterday_and_validates_event(self):
+        from unittest import mock
+        captured = {}
+
+        def fake_backfill(**kwargs):
+            captured.update(kwargs)
+            return {"days": 1, "success": 2, "skipped": 0, "failed": 0, "results": []}
+
+        with mock.patch("src.ingest_popnix.run_backfill", side_effect=fake_backfill), \
+                mock.patch("src.ingest_popnix.yesterday_bkk", return_value="2026-11-27"):
+            out = lambda_handler({"storage_backend": "local"})
+        self.assertEqual((captured["start_date"], captured["end_date"]), ("2026-11-27", "2026-11-27"))
+        self.assertEqual(captured["dataset"], "all")
+        self.assertEqual(out["window"], "2026-11-27..2026-11-27")
+        with self.assertRaises(ValueError):
+            lambda_handler({"dataset": "water"})
+        with self.assertRaises(ValueError):
+            lambda_handler({"force": "true"})
 
 
 if __name__ == "__main__":
