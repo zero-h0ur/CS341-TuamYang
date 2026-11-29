@@ -16,6 +16,7 @@ Strictly enforces all Issue #25 data agreements:
 from __future__ import annotations
 
 import csv
+import math
 from html import escape
 from collections import defaultdict
 from pathlib import Path
@@ -516,7 +517,13 @@ class AnusawariAnalyzer:
         rows = [r for r in self.hourly if r["dt"] in target_days]
         n = len(rows)  # 96 hours
         W, H = 960, 620
-        L, R = 85, 900
+        L, R = 120, 865
+
+        def panel_title(top: float, bottom: float, label: str, color: str) -> str:
+            # Rotated in the left margin so it never overlaps the tick labels
+            cy = round((top + bottom) / 2, 2)
+            return (f'<text x="{L - 44}" y="{cy}" text-anchor="middle" font-size="11" font-weight="bold" '
+                    f'fill="{color}" transform="rotate(-90 {L - 44} {cy})">{label}</text>')
 
         def x_pos(i: int) -> float:
             return round(L + (R - L) * (i / max(n - 1, 1)), 2)
@@ -547,7 +554,7 @@ class AnusawariAnalyzer:
         # Panel 1: Rain r1h (mm) [y: 95..195, scale 0..8 mm]
         P1_T, P1_B = 95, 195
         svg.append(f'<rect x="{L}" y="{P1_T}" width="{R - L}" height="{P1_B - P1_T}" fill="none" stroke="#cbd5e1"/>')
-        svg.append(f'<text x="{L - 10}" y="{P1_T + 15}" text-anchor="end" font-size="11" font-weight="bold" fill="#0284c7">ฝน r1h (มม.)</text>')
+        svg.append(panel_title(P1_T, P1_B, "ฝน r1h (มม.)", "#0284c7"))
         for val in (0, 2, 4, 6):
             yy = round(P1_B - (val / 7.0) * (P1_B - P1_T), 2)
             svg.append(f'<line x1="{L}" y1="{yy}" x2="{R}" y2="{yy}" stroke="#e2e8f0"/>')
@@ -564,7 +571,7 @@ class AnusawariAnalyzer:
         # Panel 2: Canal BKK021 Freeboard (m) [y: 220..335, scale -0.35..+0.45 m]
         P2_T, P2_B = 220, 335
         svg.append(f'<rect x="{L}" y="{P2_T}" width="{R - L}" height="{P2_B - P2_T}" fill="none" stroke="#cbd5e1"/>')
-        svg.append(f'<text x="{L - 10}" y="{P2_T + 15}" text-anchor="end" font-size="11" font-weight="bold" fill="#dc2626">Freeboard (ม.)</text>')
+        svg.append(panel_title(P2_T, P2_B, "Freeboard (ม.)", "#dc2626"))
 
         def y_fb(fb: float) -> float:
             clamped = max(-0.35, min(0.45, fb))
@@ -588,7 +595,7 @@ class AnusawariAnalyzer:
         # Panel 3: Max Road Depth (cm, ceiling >= 20 cm) [y: 360..465, scale 0..22 cm]
         P3_T, P3_B = 360, 465
         svg.append(f'<rect x="{L}" y="{P3_T}" width="{R - L}" height="{P3_B - P3_T}" fill="none" stroke="#cbd5e1"/>')
-        svg.append(f'<text x="{L - 10}" y="{P3_T + 15}" text-anchor="end" font-size="11" font-weight="bold" fill="#7c3aed">น้ำบนถนน (ซม.)</text>')
+        svg.append(panel_title(P3_T, P3_B, "น้ำบนถนน (ซม.)", "#7c3aed"))
 
         def y_depth(d: float) -> float:
             return round(P3_B - (min(max(d, 0.0), 22.0) / 22.0) * (P3_B - P3_T), 2)
@@ -611,7 +618,7 @@ class AnusawariAnalyzer:
         # Panel 4: Traffy Flood Reports per hour [y: 490..560, scale 0..8 reports]
         P4_T, P4_B = 490, 560
         svg.append(f'<rect x="{L}" y="{P4_T}" width="{R - L}" height="{P4_B - P4_T}" fill="none" stroke="#cbd5e1"/>')
-        svg.append(f'<text x="{L - 10}" y="{P4_T + 15}" text-anchor="end" font-size="11" font-weight="bold" fill="#ea580c">Traffy น้ำท่วม</text>')
+        svg.append(panel_title(P4_T - 8, P4_B + 8, "รายงาน Traffy", "#ea580c"))
         for val in (0, 4, 8):
             yy = round(P4_B - (val / 8.0) * (P4_B - P4_T), 2)
             svg.append(f'<text x="{L - 6}" y="{yy + 4}" text-anchor="end" font-size="10" fill="#64748b">{val}</text>')
@@ -811,18 +818,32 @@ class AnusawariAnalyzer:
         W, H = 880, 580
         L, R, T, B = 70, 590, 75, 520
 
-        # Bounding box around Anusawari polygon
-        MIN_LON, MAX_LON = 100.582, 100.635
-        MIN_LAT, MAX_LAT = 13.848, 13.896
+        # Load the Anusawari polygon first so the map extent always contains it
+        polys: List[Any] = []
+        boundaries_csv = Path(__file__).resolve().parent.parent.parent / "reference" / "khwaeng_boundaries.csv"
+        if boundaries_csv.exists():
+            with open(boundaries_csv, "r", encoding="utf-8") as f:
+                for row in csv.DictReader(f):
+                    if row.get("name_th") == STUDY_KHWAENG:
+                        polys.extend(parse_wkt_polygons(row["wkt"]))
+        lons = [lon for poly in polys for lon, _ in poly[0]] or [100.582, 100.635]
+        lats = [lat for poly in polys for _, lat in poly[0]] or [13.848, 13.896]
+        lon_c, lat_c = (min(lons) + max(lons)) / 2, (min(lats) + max(lats)) / 2
+        kx = math.cos(math.radians(lat_c))  # metres per degree of lon shrink by cos(lat)
+        pad = 18
+        span_x = (max(lons) - min(lons)) * kx
+        span_y = max(lats) - min(lats)
+        scale = min((R - L - 2 * pad) / span_x, (B - T - 2 * pad) / span_y)  # px per degree of lat
+        cx_px, cy_px = (L + R) / 2, (T + B) / 2
 
         def mx(lon: float) -> float:
-            return round(L + ((lon - MIN_LON) / (MAX_LON - MIN_LON)) * (R - L), 2)
+            return round(cx_px + (lon - lon_c) * kx * scale, 2)
 
         def my(lat: float) -> float:
-            return round(B - ((lat - MIN_LAT) / (MAX_LAT - MIN_LAT)) * (B - T), 2)
+            return round(cy_px - (lat - lat_c) * scale, 2)
 
-        # 500m radius in pixels (~0.0045 deg lat)
-        r_500m_px = round((0.0045 / (MAX_LAT - MIN_LAT)) * (B - T), 1)
+        # 500 m radius in pixels (1 degree of latitude is about 111 km)
+        r_500m_px = round((0.5 / 111.0) * scale, 1)
 
         svg = [
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="100%" height="100%" font-family="sans-serif">',
@@ -835,17 +856,9 @@ class AnusawariAnalyzer:
         ]
 
         # Draw Anusawari polygon
-        boundaries_csv = Path(__file__).resolve().parent.parent.parent / "reference" / "khwaeng_boundaries.csv"
-        if boundaries_csv.exists():
-            with open(boundaries_csv, "r", encoding="utf-8") as f:
-                for row in csv.DictReader(f):
-                    if row.get("name_th") == STUDY_KHWAENG:
-                        polys = parse_wkt_polygons(row["wkt"])
-                        for poly in polys:
-                            pts_str = " ".join(f"{mx(lon)},{my(lat)}" for lon, lat in poly[0])
-                            svg.append(
-                                f'<polygon points="{pts_str}" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>'
-                            )
+        for poly in polys:
+            pts_str = " ".join(f"{mx(lon)},{my(lat)}" for lon, lat in poly[0])
+            svg.append(f'<polygon points="{pts_str}" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>')
 
         # 500 m reference radii
         for _, s in sorted(self.sensors_meta.items()):
@@ -877,7 +890,7 @@ class AnusawariAnalyzer:
         svg.append(f'<rect x="{PX}" y="{PY}" width="260" height="445" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>')
         svg.append(f'<text x="{PX + 14}" y="{PY + 24}" font-size="13" font-weight="bold" fill="#0f172a">สรุปการครอบคลุมในแขวงอนุสาวรีย์</text>')
         svg.append(f'<rect x="{PX + 14}" y="{PY + 42}" width="10" height="10" fill="#15803d"/>')
-        svg.append(f'<text x="{PX + 30}" y="{PY + 51}" font-size="11" fill="#334155">เซ็นเซอร์ในชุดศึกษา ({len(self.sensors_meta)} จุด)</text>')
+        svg.append(f'<text x="{PX + 30}" y="{PY + 51}" font-size="11" fill="#334155">เซ็นเซอร์ {len(self.sensors_meta)} จุด (ถนน 6, อุโมงค์ 1)</text>')
         svg.append(f'<circle cx="{PX + 19}" cy="{PY + 68}" r="5" fill="#dc2626"/>')
         svg.append(f'<text x="{PX + 30}" y="{PY + 72}" font-size="11" fill="#b91c1c">พิกัดกึ่งกลางกลุ่มรายงาน</text>')
 
