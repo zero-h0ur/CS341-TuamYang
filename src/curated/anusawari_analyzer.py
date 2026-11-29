@@ -16,6 +16,7 @@ Strictly enforces all Issue #25 data agreements:
 from __future__ import annotations
 
 import csv
+import math
 from html import escape
 from collections import defaultdict
 from pathlib import Path
@@ -817,18 +818,32 @@ class AnusawariAnalyzer:
         W, H = 880, 580
         L, R, T, B = 70, 590, 75, 520
 
-        # Bounding box around Anusawari polygon
-        MIN_LON, MAX_LON = 100.582, 100.635
-        MIN_LAT, MAX_LAT = 13.848, 13.896
+        # Load the Anusawari polygon first so the map extent always contains it
+        polys: List[Any] = []
+        boundaries_csv = Path(__file__).resolve().parent.parent.parent / "reference" / "khwaeng_boundaries.csv"
+        if boundaries_csv.exists():
+            with open(boundaries_csv, "r", encoding="utf-8") as f:
+                for row in csv.DictReader(f):
+                    if row.get("name_th") == STUDY_KHWAENG:
+                        polys.extend(parse_wkt_polygons(row["wkt"]))
+        lons = [lon for poly in polys for lon, _ in poly[0]] or [100.582, 100.635]
+        lats = [lat for poly in polys for _, lat in poly[0]] or [13.848, 13.896]
+        lon_c, lat_c = (min(lons) + max(lons)) / 2, (min(lats) + max(lats)) / 2
+        kx = math.cos(math.radians(lat_c))  # metres per degree of lon shrink by cos(lat)
+        pad = 18
+        span_x = (max(lons) - min(lons)) * kx
+        span_y = max(lats) - min(lats)
+        scale = min((R - L - 2 * pad) / span_x, (B - T - 2 * pad) / span_y)  # px per degree of lat
+        cx_px, cy_px = (L + R) / 2, (T + B) / 2
 
         def mx(lon: float) -> float:
-            return round(L + ((lon - MIN_LON) / (MAX_LON - MIN_LON)) * (R - L), 2)
+            return round(cx_px + (lon - lon_c) * kx * scale, 2)
 
         def my(lat: float) -> float:
-            return round(B - ((lat - MIN_LAT) / (MAX_LAT - MIN_LAT)) * (B - T), 2)
+            return round(cy_px - (lat - lat_c) * scale, 2)
 
-        # 500m radius in pixels (~0.0045 deg lat)
-        r_500m_px = round((0.0045 / (MAX_LAT - MIN_LAT)) * (B - T), 1)
+        # 500 m radius in pixels (1 degree of latitude is about 111 km)
+        r_500m_px = round((0.5 / 111.0) * scale, 1)
 
         svg = [
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="100%" height="100%" font-family="sans-serif">',
@@ -841,17 +856,9 @@ class AnusawariAnalyzer:
         ]
 
         # Draw Anusawari polygon
-        boundaries_csv = Path(__file__).resolve().parent.parent.parent / "reference" / "khwaeng_boundaries.csv"
-        if boundaries_csv.exists():
-            with open(boundaries_csv, "r", encoding="utf-8") as f:
-                for row in csv.DictReader(f):
-                    if row.get("name_th") == STUDY_KHWAENG:
-                        polys = parse_wkt_polygons(row["wkt"])
-                        for poly in polys:
-                            pts_str = " ".join(f"{mx(lon)},{my(lat)}" for lon, lat in poly[0])
-                            svg.append(
-                                f'<polygon points="{pts_str}" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>'
-                            )
+        for poly in polys:
+            pts_str = " ".join(f"{mx(lon)},{my(lat)}" for lon, lat in poly[0])
+            svg.append(f'<polygon points="{pts_str}" fill="#f1f5f9" stroke="#475569" stroke-width="1.8"/>')
 
         # 500 m reference radii
         for _, s in sorted(self.sensors_meta.items()):
@@ -883,7 +890,7 @@ class AnusawariAnalyzer:
         svg.append(f'<rect x="{PX}" y="{PY}" width="260" height="445" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>')
         svg.append(f'<text x="{PX + 14}" y="{PY + 24}" font-size="13" font-weight="bold" fill="#0f172a">สรุปการครอบคลุมในแขวงอนุสาวรีย์</text>')
         svg.append(f'<rect x="{PX + 14}" y="{PY + 42}" width="10" height="10" fill="#15803d"/>')
-        svg.append(f'<text x="{PX + 30}" y="{PY + 51}" font-size="11" fill="#334155">เซ็นเซอร์ในชุดศึกษา ({len(self.sensors_meta)} จุด)</text>')
+        svg.append(f'<text x="{PX + 30}" y="{PY + 51}" font-size="11" fill="#334155">เซ็นเซอร์ {len(self.sensors_meta)} จุด (ถนน 6, อุโมงค์ 1)</text>')
         svg.append(f'<circle cx="{PX + 19}" cy="{PY + 68}" r="5" fill="#dc2626"/>')
         svg.append(f'<text x="{PX + 30}" y="{PY + 72}" font-size="11" fill="#b91c1c">พิกัดกึ่งกลางกลุ่มรายงาน</text>')
 
