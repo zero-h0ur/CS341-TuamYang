@@ -10,6 +10,10 @@ import {
 } from "./domain/waterLevel.js";
 import { evaluateHypotheticalHouse } from "./domain/damageModel.js";
 import { classifyTierFromMeta } from "./domain/riskEvaluator.js";
+import { classifyRoadHour, formatAge, hoursSince, weekdayOf } from "./domain/latestStatus.js";
+import LevelGuide from "./components/LevelGuide.jsx";
+
+const WEEKDAYS_TH = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 
 const House3DViewport = lazy(() => import("./components/House3DViewport.jsx"));
 
@@ -26,7 +30,7 @@ function shouldPrefer2DByDefault() {
  *          + per-source completeness badges + explicit "ยังไม่มีข้อมูล Traffy" when traffy_available === false.
  * Level 2: Clicking any day drills into 24h (or 72h) hourly timeline + 3D/2D house + POPNIX toggle.
  */
-export default function MonthlyPage({ bundle }) {
+export default function MonthlyPage({ bundle, initialDate = null, initialHour = null }) {
   const [indexDoc, setIndexDoc] = useState(null);
   const [selectedMonthId, setSelectedMonthId] = useState(null);
   const [monthDoc, setMonthDoc] = useState(null);
@@ -38,6 +42,7 @@ export default function MonthlyPage({ bundle }) {
   const [use3D, setUse3D] = useState(() => !shouldPrefer2DByDefault());
   const [loadError, setLoadError] = useState(false);
   const pendingHourRef = useRef(null);
+  const indexDocRef = useRef(null);
 
   // Load monthly/index.json once
   useEffect(() => {
@@ -45,8 +50,11 @@ export default function MonthlyPage({ bundle }) {
     loadMonthlyIndex().then(
       (doc) => {
         if (!active) return;
+        indexDocRef.current = doc;
         setIndexDoc(doc);
-        setSelectedMonthId(doc.default_month_id || doc.months?.[0]?.id || null);
+        const requested = initialDate ? initialDate.slice(0, 7) : null;
+        const hasRequested = requested && doc.months?.some((m) => m.id === requested);
+        setSelectedMonthId(hasRequested ? requested : doc.default_month_id || doc.months?.[0]?.id || null);
       },
       () => {
         if (active) setLoadError(true);
@@ -64,10 +72,20 @@ export default function MonthlyPage({ bundle }) {
       (doc) => {
         if (!active) return;
         setMonthDoc(doc);
-        const defaultDay =
-          doc.highlight_days?.[0]?.dt ||
-          doc.daily_summary?.[doc.daily_summary.length - 1]?.dt ||
-          null;
+        const days = (doc.daily_summary || []).map((d) => d.dt);
+        const lastHour = doc.timeline?.[doc.timeline.length - 1] || null;
+        let defaultDay;
+        if (initialDate && days.includes(initialDate)) {
+          // Deep link from the home status panel (#/monthly?date=...&hour=...)
+          defaultDay = initialDate;
+          if (initialHour !== null) pendingHourRef.current = { dt: initialDate, hour: initialHour };
+        } else if (lastHour && indexDocRef.current?.latest_hour_bkk?.startsWith(lastHour.dt)) {
+          // Latest month: open on the newest day and hour
+          defaultDay = lastHour.dt;
+          pendingHourRef.current = { dt: lastHour.dt, hour: lastHour.hour };
+        } else {
+          defaultDay = doc.highlight_days?.[0]?.dt || days[days.length - 1] || null;
+        }
         setSelectedDate(defaultDay);
         setSelectedHourIdx(0);
       },
@@ -163,15 +181,18 @@ export default function MonthlyPage({ bundle }) {
   }
 
   const activeMonthMeta = indexDoc.months.find((m) => m.id === selectedMonthId);
+  const ageLabel = formatAge(hoursSince(indexDoc.latest_hour_bkk));
+  const latestDt = (indexDoc.latest_hour_bkk || "").slice(0, 10);
+  const leadingBlanks = monthDoc?.daily_summary?.length ? weekdayOf(monthDoc.daily_summary[0].dt) : 0;
   const selectedDayObj = monthDoc?.daily_summary?.find((d) => d.dt === selectedDate);
 
   return (
     <article className="inner-page monthly-page">
       <header className="page-heading">
-        <h1>ติดตามข้อมูลรายเดือน (อัปเดตต่อเนื่อง)</h1>
+        <h1>ติดตามรายเดือน</h1>
         <p>
-          ภาพรวมรายวันของแขวงอนุสาวรีย์ เขตบางเขน จากชุดข้อมูล curated ที่อัปเดตเพิ่มได้เรื่อยๆ
-          คลิกวันที่สนใจเพื่อเจาะดูกราฟรายชั่วโมงและฉากบ้านตัวอย่าง
+          สรุปรายวันของแขวงอนุสาวรีย์ เขตบางเขน จากข้อมูลที่ระบบเก็บไว้ทุกวัน
+          เลือกวันเพื่อดูกราฟรายชั่วโมงและฉากบ้านตัวอย่าง
         </p>
 
         {/* Dynamic Month Selector Pills */}
@@ -198,10 +219,11 @@ export default function MonthlyPage({ bundle }) {
       {activeMonthMeta && (
         <section className="completeness-bar" aria-label="สถานะความครบถ้วนของข้อมูลแต่ละแหล่ง">
           <span>
-            <strong>ข้อมูลล่าสุดถึง:</strong> {indexDoc.latest_label_th}
+            <strong>ข้อมูลล่าสุดถึง:</strong> {indexDoc.latest_label_th} น.
+            {ageLabel && <> ({ageLabel})</>}
           </span>
-          <span>น้ำคลอง: <strong>{activeMonthMeta.completeness.canal_pct}%</strong></span>
-          <span>ถนน POPNIX: <strong>{activeMonthMeta.completeness.road_pct}%</strong></span>
+          <span>น้ำคลอง: <strong>{activeMonthMeta.completeness.canal_pct}%</strong> ของชั่วโมง</span>
+          <span>ถนน: <strong>{activeMonthMeta.completeness.road_pct}%</strong></span>
           <span>ฝนรายชั่วโมง: <strong>{activeMonthMeta.completeness.rain_pct}%</strong></span>
           <span>
             Traffy Fondue:{" "}
@@ -210,8 +232,15 @@ export default function MonthlyPage({ bundle }) {
             </strong>{" "}
             <small className="subtle">(ไม่บังคับครบ)</small>
           </span>
+          <span className="subtle">อัปเดตวันละครั้ง ไม่ใช่เรียลไทม์</span>
         </section>
       )}
+
+      <LevelGuide
+        meta={bundle.meta}
+        currentTierId={tier?.id || null}
+        currentRoadBand={hourRow ? classifyRoadHour(hourRow, bundle.meta.road_flood_definition) : null}
+      />
 
       {/* Level 1: Daily Overview Grid */}
       {!monthDoc ? (
@@ -226,7 +255,7 @@ export default function MonthlyPage({ bundle }) {
                   ภาพรวมรายวัน — {monthDoc.full_label_th}
                 </h2>
                 <p className="subtle">
-                  คลิกที่แท่งวันใดก็ได้เพื่อเปิดดูข้อมูลรายชั่วโมงด้านล่าง · สีส้ม = ถนนพบน้ำ ≥ 10 ซม. · ขอบแดง = น้ำคลองล้นตลิ่ง
+                  เลือกวันเพื่อดูรายชั่วโมงด้านล่าง · สีส้ม = ถนนพบน้ำ ≥ 10 ซม. · สีแดง = น้ำคลองล้นตลิ่ง
                 </p>
               </div>
             </div>
@@ -251,13 +280,28 @@ export default function MonthlyPage({ bundle }) {
               </div>
             )}
 
-            {/* 30/31-day clickable calendar grid */}
-            <div className="daily-grid" role="list" aria-label="ปฏิทินสรุปรายวัน">
+            {/* Calendar laid out by weekday (Sunday first) */}
+            <div className="daily-weekdays" aria-hidden="true">
+              {WEEKDAYS_TH.map((w) => <span key={w}>{w}</span>)}
+            </div>
+            <div className="daily-grid" role="list" aria-label={`ปฏิทินสรุปรายวัน ${monthDoc.full_label_th}`}>
+              {Array.from({ length: leadingBlanks }, (_, i) => (
+                <span key={`blank-${i}`} className="day-blank" aria-hidden="true" />
+              ))}
               {monthDoc.daily_summary.map((d) => {
                 const isSelected = d.dt === selectedDate;
+                const isLatest = d.dt === latestDt;
                 const hasOv = d.hours_overflow > 0;
                 const hasRoad10 = d.hours_road_10cm > 0;
                 const dayNum = Number(d.dt.slice(8, 10));
+                const eventText = hasOv
+                  ? `คลองล้น ${d.hours_overflow} ชม.`
+                  : hasRoad10
+                    ? `ถนน ≥ 10 ซม. ${d.hours_road_10cm} ชม.`
+                    : null;
+                const traffyText = d.traffy_available
+                  ? `แจ้งน้ำท่วม ${d.flood_reports} จาก ${d.total_reports} เรื่อง`
+                  : "ยังไม่มีข้อมูล Traffy";
                 return (
                   <button
                     key={d.dt}
@@ -266,25 +310,18 @@ export default function MonthlyPage({ bundle }) {
                     className={`day-tile${isSelected ? " selected" : ""}${hasOv ? " has-overflow" : hasRoad10 ? " has-road" : ""}`}
                     onClick={() => setSelectedDate(d.dt)}
                     aria-pressed={isSelected}
+                    aria-label={`${d.label_th}${isLatest ? " (ล่าสุด)" : ""}: ${eventText || "ไม่มีเหตุการณ์"} · ฝน ${d.rainfall_sum_r1h_mm} มม. · ${traffyText}`}
                   >
                     <div className="day-tile-head">
                       <strong>{dayNum}</strong>
-                      {hasOv ? (
-                        <span className="day-badge badge-ov">ล้น {d.hours_overflow}ชม.</span>
-                      ) : hasRoad10 ? (
-                        <span className="day-badge badge-road">ถนน {d.hours_road_10cm}ชม.</span>
-                      ) : (
-                        <span className="day-badge badge-ok">ปกติ</span>
-                      )}
+                      {isLatest && <span className="day-latest">ล่าสุด</span>}
                     </div>
+                    {eventText && <span className={`day-event${hasOv ? " is-overflow" : ""}`}>{eventText}</span>}
                     <div className="day-tile-meta">
                       <span>ฝน {d.rainfall_sum_r1h_mm} มม.</span>
-                      <span>
-                        {d.traffy_available
-                          ? `แอป ${d.flood_reports}/${d.total_reports}`
-                          : "ยังไม่มีข้อมูล Traffy"}
-                      </span>
+                      <span>{d.traffy_available ? `แจ้งน้ำท่วม ${d.flood_reports}` : "ยังไม่มีข้อมูล Traffy"}</span>
                     </div>
+                    <span className="day-dot" aria-hidden="true" />
                   </button>
                 );
               })}

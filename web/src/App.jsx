@@ -19,6 +19,8 @@ function readRoute() {
   const hour = hourParam !== null && /^\d+$/.test(hourParam) ? Number(hourParam) : null;
   const windowParam = params.get("window") || "sep24_26";
   const modeParam = params.get("mode") || "real";
+  const dateParam = params.get("date");
+  const date = dateParam && /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : null;
 
   // Legacy hash redirects into unified #/explore
   if (rawPath === "/replay") {
@@ -32,7 +34,7 @@ function readRoute() {
   }
 
   const page = pages.find((item) => item.href === "#" + rawPath) || pages[0];
-  return { page, windowId: windowParam, hour, mode: modeParam, focusSection: null };
+  return { page, windowId: windowParam, hour, mode: modeParam, focusSection: null, date };
 }
 
 export default function App() {
@@ -104,7 +106,12 @@ export default function App() {
         ) : page === "home" ? (
           <HomePage bundle={bundle} />
         ) : page === "monthly" ? (
-          <MonthlyPage bundle={bundle} />
+          <MonthlyPage
+            key={`${route.date}-${route.hour}`}
+            bundle={bundle}
+            initialDate={route.date}
+            initialHour={route.hour}
+          />
         ) : (
           <ExplorePage
             key={`${route.windowId}-${route.hour}-${route.mode}`}

@@ -568,24 +568,35 @@ td { white-space: nowrap; }
   background: var(--surface);
   margin-bottom: 24px;
 }
+.daily-weekdays,
 .daily-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
-  margin-top: 12px;
 }
+.daily-weekdays { margin-top: 12px; text-align: center; font-size: 0.82rem; font-weight: 650; color: var(--muted); }
+.daily-grid { margin-top: 6px; }
+.day-blank { min-height: 1px; }
 .day-tile {
-  display: grid;
-  gap: 5px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 96px;
   text-align: left;
-  padding: 9px 10px;
+  padding: 8px 10px;
   border: 1.5px solid var(--line);
   border-radius: 8px;
   background: var(--paper);
 }
+.day-tile-meta { margin-top: auto; }
+.day-latest { padding: 0 6px; border-radius: 3px; background: var(--ink); color: #fff; font-size: 0.7rem; font-weight: 700; }
+.day-event { font-size: 0.74rem; font-weight: 700; color: #8a3510; line-height: 1.35; }
+.day-event.is-overflow { color: #8f1d1d; }
+.day-dot { display: none; }
 .day-tile.has-road { border-color: #d9a074; background: #fff9f2; }
 .day-tile.has-overflow { border-color: #c2410c; background: #fff1eb; }
-.day-tile.selected { border-color: var(--pine); box-shadow: 0 0 0 2px rgba(22, 81, 68, 0.22); }
+.day-tile.selected { border-color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .day-tile-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
 .day-tile-head strong { font-size: 1rem; color: var(--ink); }
 .day-badge { font-size: 0.7rem; padding: 1px 6px; border-radius: 99px; font-weight: 650; }
@@ -718,4 +729,16 @@ td { white-space: nowrap; }
   .level-guide-grid section + section { border-left: 0; border-top: 1px solid var(--line); }
   .level-guide-grid section { padding-inline: 14px; }
   .level-guide-grid li { grid-template-columns: 118px minmax(0, 1fr); }
+}
+
+@media (max-width: 640px) {
+  .daily-weekdays, .daily-grid { gap: 4px; }
+  .day-tile { min-height: 52px; padding: 6px 2px 8px; align-items: center; gap: 2px; }
+  .day-tile-head { flex-direction: column; gap: 2px; }
+  .day-tile-head strong { font-size: 0.95rem; }
+  .day-latest { font-size: 0.62rem; padding: 0 4px; }
+  .day-event, .day-tile-meta { display: none; }
+  .day-dot { display: block; width: 7px; height: 7px; margin-top: auto; border-radius: 50%; }
+  .day-tile.has-road .day-dot { background: #c2410c; }
+  .day-tile.has-overflow .day-dot { background: #b91c1c; }
 }
