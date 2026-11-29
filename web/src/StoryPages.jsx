@@ -1,5 +1,6 @@
 import React from "react";
 import { ArrowRight, CalendarDays, MapPin } from "lucide-react";
+import LatestStatusPanel from "./components/LatestStatusPanel.jsx";
 
 function valOrDash(v) {
   return v === null || v === undefined || v === "" ? "—" : v;
@@ -41,13 +42,18 @@ export function HomePage({ bundle }) {
           แขวง{meta.scope.khwaeng} เขต{meta.scope.khet}
           <span>· {meta.scope.corridor}</span>
         </p>
-        <h1>น้ำท่วมในแขวงอนุสาวรีย์ เขตบางเขน เกิดอะไรขึ้นบ้าง?</h1>
+        <h1>
+          น้ำในแขวงอนุสาวรีย์ <span className="keep-together">เขตบางเขน</span>{" "}
+          <span className="keep-together">ตอนนี้และที่ผ่านมา</span>
+        </h1>
         <p className="hero-summary">
-          เปรียบเทียบเหตุการณ์ย้อนหลัง 2 ช่วงเวลา จากระดับน้ำคลองบางบัว จุดตรวจวัดบนถนน และเรื่องแจ้งในแอป Traffy Fondue
-          เพื่อดูว่าข้อมูลบอกอะไรได้ และยังบอกอะไรไม่ได้
+          ดูสถานะล่าสุดในข้อมูล และเปรียบเทียบเหตุการณ์ย้อนหลัง 2 ช่วงเวลา จากระดับน้ำคลองบางบัว จุดตรวจวัดบนถนน
+          และเรื่องแจ้งในแอป Traffy Fondue เพื่อดูว่าข้อมูลบอกอะไรได้ และยังบอกอะไรไม่ได้
         </p>
         <p className="disclaimer-pill">{meta.disclaimer}</p>
       </header>
+
+      <LatestStatusPanel meta={meta} />
 
       {/* 2 Event Window Cards Side-by-Side */}
       <section className="event-cards-grid" aria-label="ช่วงเหตุการณ์ที่ศึกษา 2 ช่วง">
