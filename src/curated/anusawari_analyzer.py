@@ -516,7 +516,13 @@ class AnusawariAnalyzer:
         rows = [r for r in self.hourly if r["dt"] in target_days]
         n = len(rows)  # 96 hours
         W, H = 960, 620
-        L, R = 85, 900
+        L, R = 120, 865
+
+        def panel_title(top: float, bottom: float, label: str, color: str) -> str:
+            # Rotated in the left margin so it never overlaps the tick labels
+            cy = round((top + bottom) / 2, 2)
+            return (f'<text x="{L - 44}" y="{cy}" text-anchor="middle" font-size="11" font-weight="bold" '
+                    f'fill="{color}" transform="rotate(-90 {L - 44} {cy})">{label}</text>')
 
         def x_pos(i: int) -> float:
             return round(L + (R - L) * (i / max(n - 1, 1)), 2)
@@ -547,7 +553,7 @@ class AnusawariAnalyzer:
         # Panel 1: Rain r1h (mm) [y: 95..195, scale 0..8 mm]
         P1_T, P1_B = 95, 195
         svg.append(f'<rect x="{L}" y="{P1_T}" width="{R - L}" height="{P1_B - P1_T}" fill="none" stroke="#cbd5e1"/>')
-        svg.append(f'<text x="{L - 10}" y="{P1_T + 15}" text-anchor="end" font-size="11" font-weight="bold" fill="#0284c7">ฝน r1h (มม.)</text>')
+        svg.append(panel_title(P1_T, P1_B, "ฝน r1h (มม.)", "#0284c7"))
         for val in (0, 2, 4, 6):
             yy = round(P1_B - (val / 7.0) * (P1_B - P1_T), 2)
             svg.append(f'<line x1="{L}" y1="{yy}" x2="{R}" y2="{yy}" stroke="#e2e8f0"/>')
@@ -564,7 +570,7 @@ class AnusawariAnalyzer:
         # Panel 2: Canal BKK021 Freeboard (m) [y: 220..335, scale -0.35..+0.45 m]
         P2_T, P2_B = 220, 335
         svg.append(f'<rect x="{L}" y="{P2_T}" width="{R - L}" height="{P2_B - P2_T}" fill="none" stroke="#cbd5e1"/>')
-        svg.append(f'<text x="{L - 10}" y="{P2_T + 15}" text-anchor="end" font-size="11" font-weight="bold" fill="#dc2626">Freeboard (ม.)</text>')
+        svg.append(panel_title(P2_T, P2_B, "Freeboard (ม.)", "#dc2626"))
 
         def y_fb(fb: float) -> float:
             clamped = max(-0.35, min(0.45, fb))
@@ -588,7 +594,7 @@ class AnusawariAnalyzer:
         # Panel 3: Max Road Depth (cm, ceiling >= 20 cm) [y: 360..465, scale 0..22 cm]
         P3_T, P3_B = 360, 465
         svg.append(f'<rect x="{L}" y="{P3_T}" width="{R - L}" height="{P3_B - P3_T}" fill="none" stroke="#cbd5e1"/>')
-        svg.append(f'<text x="{L - 10}" y="{P3_T + 15}" text-anchor="end" font-size="11" font-weight="bold" fill="#7c3aed">น้ำบนถนน (ซม.)</text>')
+        svg.append(panel_title(P3_T, P3_B, "น้ำบนถนน (ซม.)", "#7c3aed"))
 
         def y_depth(d: float) -> float:
             return round(P3_B - (min(max(d, 0.0), 22.0) / 22.0) * (P3_B - P3_T), 2)
@@ -611,7 +617,7 @@ class AnusawariAnalyzer:
         # Panel 4: Traffy Flood Reports per hour [y: 490..560, scale 0..8 reports]
         P4_T, P4_B = 490, 560
         svg.append(f'<rect x="{L}" y="{P4_T}" width="{R - L}" height="{P4_B - P4_T}" fill="none" stroke="#cbd5e1"/>')
-        svg.append(f'<text x="{L - 10}" y="{P4_T + 15}" text-anchor="end" font-size="11" font-weight="bold" fill="#ea580c">Traffy น้ำท่วม</text>')
+        svg.append(panel_title(P4_T - 8, P4_B + 8, "รายงาน Traffy", "#ea580c"))
         for val in (0, 4, 8):
             yy = round(P4_B - (val / 8.0) * (P4_B - P4_T), 2)
             svg.append(f'<text x="{L - 6}" y="{yy + 4}" text-anchor="end" font-size="10" fill="#64748b">{val}</text>')
