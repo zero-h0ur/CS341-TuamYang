@@ -618,3 +618,104 @@ td { white-space: nowrap; }
     box-shadow: 0 -4px 14px rgba(24, 42, 36, 0.1);
   }
 }
+
+/* Latest status panel + level guide (home and monthly) */
+.keep-together { white-space: nowrap; }
+.level-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 9px;
+  border-radius: 4px;
+  font-size: 0.82rem;
+  font-weight: 650;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.level-chip::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: currentColor; }
+.level-over { background: #fbdada; color: #8f1d1d; }
+.level-high { background: #fde3d0; color: #8a3510; }
+.level-watch { background: #fbefd9; color: #7a4a06; }
+.level-normal { background: #e6f2e9; color: #1d5a32; }
+.level-none { background: #eceeed; color: #4a5551; }
+
+.latest-panel {
+  margin-bottom: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.latest-panel-state { padding: 16px 20px; color: var(--muted); }
+.latest-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 16px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.latest-head h2 { font-size: 1.2rem; }
+.latest-head p { font-size: 0.9rem; color: var(--muted); }
+.latest-head p strong { color: var(--ink); }
+.latest-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; }
+.latest-grid > div { display: grid; align-content: start; gap: 4px; padding: 14px 20px 16px; border-right: 1px solid var(--line); }
+.latest-grid > div:last-child { border-right: 0; }
+.latest-grid dt { font-size: 0.88rem; color: var(--muted); }
+.latest-grid dd { margin: 0; }
+.latest-value { font-size: 1.6rem; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; }
+.latest-value span { font-size: 0.92rem; font-weight: 600; color: var(--muted); letter-spacing: 0; }
+.latest-sub { font-size: 0.84rem; color: var(--muted); }
+.latest-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 10px 10px;
+  background: var(--tint);
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.latest-foot a { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 650; text-decoration: none; }
+.latest-foot a:hover { text-decoration: underline; }
+
+.level-guide {
+  margin-bottom: clamp(22px, 3.5vw, 34px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.level-guide > summary { padding: 12px 20px; min-height: 44px; font-weight: 650; }
+.level-guide-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+.level-guide-grid section { padding: 14px 20px 6px; }
+.level-guide-grid section + section { border-left: 1px solid var(--line); }
+.level-guide-grid h3 { font-size: 0.98rem; margin-bottom: 6px; }
+.level-guide-grid ul { list-style: none; margin: 0; padding: 0; }
+.level-guide-grid li {
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid #eef1ec;
+  font-size: 0.9rem;
+}
+.level-guide-grid li.is-now { margin-inline: -8px; padding-inline: 8px; background: #f4f7f2; box-shadow: inset 3px 0 0 var(--ink); }
+.now-mark { margin-left: 8px; font-size: 0.82rem; }
+.level-guide-note { padding: 4px 20px 14px; font-size: 0.84rem; color: var(--muted); }
+
+@media (max-width: 767px) {
+  .latest-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .latest-grid > div:nth-child(2) { border-right: 0; }
+  .latest-grid > div:nth-child(-n + 2) { border-bottom: 1px solid var(--line); }
+  .latest-grid > div { padding: 12px 14px 14px; }
+  .latest-value { font-size: 1.35rem; }
+  .latest-head, .latest-foot { padding-inline: 14px; }
+  .level-guide-grid { grid-template-columns: minmax(0, 1fr); }
+  .level-guide-grid section + section { border-left: 0; border-top: 1px solid var(--line); }
+  .level-guide-grid section { padding-inline: 14px; }
+  .level-guide-grid li { grid-template-columns: 118px minmax(0, 1fr); }
+}
