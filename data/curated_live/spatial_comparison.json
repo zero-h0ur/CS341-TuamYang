@@ -1,0 +1,10 @@
+{
+  "pip_total_reports": 5,
+  "pip_flood_reports": 0,
+  "address_total_reports": 5,
+  "address_flood_reports": 0,
+  "pip_flood_missing_address_khwaeng": 0,
+  "traffy_available_dates": [
+    "2026-11-28"
+  ]
+}
